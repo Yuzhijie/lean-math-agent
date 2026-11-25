@@ -15,6 +15,7 @@ import { openRunner, scriptSource } from "../tactic-runner";
 import { proveOptimization } from "./prove";
 import { CLIQUE_MAX_NODES, cliqueScript, cliqueSearch, cliqueTable, maxCoverFamily } from "./clique";
 import { chainScript, chainShape } from "./chains";
+import { pairCoverScript, pairCoverShape } from "./paircover";
 import { colourFamily, familyEvalCommand, familyScript, maxFamily, parseFamily, readFamilyGraph } from "./family";
 import type { ProofSession } from "../proof-state";
 import { ekrScript, ekrShape, groundEvalCommand, readGround } from "./ekr";
@@ -43,6 +44,8 @@ function attainedAndBound(theoremType: string): boolean {
  * it (ℝ / ℚ / ℂ, coordinates).
  */
 export function optimizationFit(theoremType: string): 0 | 1 | 2 {
+  // a lower bound on a union from pairwise meeting sets (paircover.ts) is this prover's too, with or without a witness
+  if (pairCoverShape(theoremType)) return 2;
   if (looksGeometric(theoremType) || /ℝ|ℚ|ℂ/.test(theoremType)) return 0;
   if (/\b(IsGreatest|IsLeast|upperBounds|lowerBounds)\b/.test(theoremType)) return 2;
   if (!(/∃[\s\S]*∧[\s\S]*∀|∀[\s\S]*∧[\s\S]*∃/.test(theoremType) && /[≤≥<>]/.test(theoremType))) return 0;
@@ -190,6 +193,19 @@ export async function optimizationProof(args: {
         if (process.env.OPTIMIZE_DEBUG) console.error(`[optimize] Oddtown proof did not verify:\n${source}\n${verification.log}`);
       } else if (process.env.OPTIMIZE_DEBUG) console.error(`[optimize] Oddtown: ${o.reason}`);
       run.restore(mark);
+    }
+    // "n sets, any two meeting, no element in more than k": the double count over pairs of sets (paircover.ts)
+    const cover = pairCoverShape(theoremType);
+    if (cover) {
+      const c = pairCoverScript(cover);
+      if (c.tactics) {
+        const source = scriptSource({ theoremName, theoremType, tactics: c.tactics, useMathlib, heartbeats });
+        const verification = await session.verify(sessionId, source, { theoremName, expectedSignature, timeoutMs: Number(process.env.OPTIMIZE_VERIFY_TIMEOUT_MS ?? 300_000) });
+        if (verification.ok) return { proof: { verification, source, tactics: c.tactics }, reason: "" };
+        if (process.env.OPTIMIZE_DEBUG) console.error(`[optimize] pair-cover proof did not verify:\n${source}\n${verification.log}`);
+        return { reason: `the double count over pairs of sets did not verify: ${summarizeFailure(verification, 160)}` };
+      }
+      return { reason: `pairs of sets: ${c.reason}` };
     }
     // "largest family without three in a chain": two members from each chain of a chain decomposition (chains.ts)
     const chain = chainShape(theoremType);
