@@ -51,7 +51,16 @@ describe("hammerCandidates", () => {
     expect(c).toContain("linarith");
     expect(c).toContain("positivity");
     expect(c.some((t) => t.startsWith("nlinarith [sq_nonneg"))).toBe(true);
-    expect(c[c.length - 1]).toBe("exact?");
+    // library search builds a 1.8 GB index in the worker: only when asked for
+    expect(c).not.toContain("exact?");
+    expect(c[c.length - 1]).toBe("aesop");
+    process.env.LEAN_LIBRARY_SEARCH = "on";
+    try {
+      const withSearch = hammerCandidates("x y : ℝ\nhx : 0 < x\n⊢ 0 < x ^ 2 + x", true);
+      expect(withSearch[withSearch.length - 1]).toBe("exact?");
+    } finally {
+      delete process.env.LEAN_LIBRARY_SEARCH;
+    }
     expect(c.some((t) => t.includes("field_simp"))).toBe(false);
     expect(c.some((t) => t === "ring")).toBe(false); // not an equation
   });

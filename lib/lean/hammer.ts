@@ -149,7 +149,7 @@ export function hammerCandidates(goal: string, useMathlib: boolean): string[] {
   if (!useMathlib) {
     push(wrap("trivial"));
     push(wrap("simp_arith"));
-    push("exact?");
+    push("exact?"); // (without Mathlib the library is small: no index to speak of)
     return out;
   }
   push(wrap("norm_num"));
@@ -169,9 +169,23 @@ export function hammerCandidates(goal: string, useMathlib: boolean): string[] {
   push(wrap("(simp_all; omega)"));
   push(wrap("(norm_num; omega)"));
   push(wrap("aesop"));
-  push("exact?");
+  if (librarySearchOn()) push("exact?");
   return out;
 }
+
+/**
+ * `exact?` (and `apply?`) search the whole library through an index Lean builds the first time one of them runs in
+ * a worker: about 30 s and 1.8 GB that the worker then keeps (measured: 470 MB of its own memory after the import,
+ * 2280 MB after the first `exact?`). On the 173 quick statements of bench/provers.json the cascade proves nothing
+ * with `exact?` that the program does not prove without it, so the cascade leaves it out unless
+ * `LEAN_LIBRARY_SEARCH=on`; the lemma suggestions for the model's repair rounds (suggest.ts) keep it unless
+ * `LEAN_LIBRARY_SEARCH=off`.
+ */
+export function librarySearch(): "on" | "off" | "auto" {
+  const v = process.env.LEAN_LIBRARY_SEARCH?.trim().toLowerCase() ?? "";
+  return /^(on|1|true|yes)$/.test(v) ? "on" : /^(off|0|false|no)$/.test(v) ? "off" : "auto";
+}
+const librarySearchOn = (): boolean => librarySearch() === "on";
 
 /** The cascade's tactics that search (a rule set, the library) rather than decide. */
 const searches = (tactic: string) => /^(\(intros; )?aesop\)?$/.test(tactic) || tactic === "exact?";

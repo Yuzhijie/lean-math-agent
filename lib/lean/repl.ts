@@ -23,6 +23,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { CancelledError, currentSignal } from "../jobs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { groupPrivateMb } from "./worker-memory";
 
 // ── Wire types ────────────────────────────────────────────────────────
 
@@ -102,6 +103,15 @@ export interface ReplConfig {
   commandTimeoutMs: number;
   /** Kill idle workers after this long. */
   idleTimeoutMs: number;
+  /**
+   * Replace a worker whose own memory has grown past this many MB (LEAN_REPL_MAX_MB, default 2500 — above the 2.3 GB of a worker that has built the library-search index; 0 = never).
+   * Lean keeps what a long kernel check allocated, so one heavy proof would otherwise weigh on every later one.
+   */
+  maxPrivateMb?: number;
+  /** When the memory cannot be measured: replace a worker one of whose commands ran this long (LEAN_REPL_HEAVY_MS, default 30000). */
+  heavyCommandMs?: number;
+  /** The measurement (tests replace it): private MB of the worker's process group. */
+  memoryProbe?: (pgid: number) => Promise<number | undefined>;
 }
 
 function envInt(name: string, fallback: number): number {
@@ -142,6 +152,8 @@ export function loadReplConfig(sandboxRoot: string): ReplConfig {
     headerTimeoutMs: envInt("LEAN_SERVER_STARTUP_MS", 180_000),
     commandTimeoutMs: envInt("LEAN_BUILD_TIMEOUT_MS", 120_000),
     idleTimeoutMs: envInt("LEAN_SERVER_IDLE_TIMEOUT_MS", 300_000),
+    maxPrivateMb: process.env.LEAN_REPL_MAX_MB?.trim() === "0" ? 0 : envInt("LEAN_REPL_MAX_MB", 2500),
+    heavyCommandMs: envInt("LEAN_REPL_HEAVY_MS", 30_000),
   };
 }
 
@@ -167,6 +179,10 @@ export class ReplWorker {
   uses = 0;
   dead = false;
   private exitInfo = "";
+  /** The longest a command has run since the worker's memory was last looked at (the import aside). */
+  longestMs = 0;
+  /** The worker runs in a process group of its own (so that all of it can be stopped and measured). */
+  private grouped = false;
 
   constructor(
     private readonly config: ReplConfig,
@@ -191,8 +207,12 @@ export class ReplWorker {
       cwd: this.config.cwd,
       env: process.env,
       stdio: ["pipe", "pipe", "pipe"],
+      // A group of its own: the worker is usually `lake env <repl>`, and killing `lake` alone leaves the Lean
+      // process running — after a timeout it went on computing with its GB of memory until its command ended.
+      detached: process.platform !== "win32",
     });
     this.proc = child;
+    this.grouped = process.platform !== "win32";
 
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", () => resolve());
@@ -355,7 +375,13 @@ export class ReplWorker {
           ),
         );
       }, timeoutMs);
-      this.pending = { resolve, reject, timer, kind };
+      const started = Date.now();
+      const header = this.uses === 0;
+      const timed = <T,>(f: (v: T) => void) => (v: T) => {
+        if (!header) this.longestMs = Math.max(this.longestMs, Date.now() - started);
+        f(v);
+      };
+      this.pending = { resolve: timed(resolve), reject: timed(reject), timer, kind };
       this.uses += 1;
       const line = JSON.stringify(cmd) + "\n\n";
       this.proc.stdin.write(line, (err) => {
@@ -398,12 +424,31 @@ export class ReplWorker {
       } catch {
         /* ignore */
       }
-      this.proc.kill("SIGKILL");
+      const pid = this.proc.pid;
+      try {
+        if (this.grouped && pid) process.kill(-pid, "SIGKILL");
+        else this.proc.kill("SIGKILL");
+      } catch {
+        this.proc.kill("SIGKILL");
+      }
     }
+  }
+
+  /** The import lists this worker has loaded (a replacement loads the same before it is handed out). */
+  get importLists(): string[][] {
+    return [...this.headerEnvs.keys()].map((k) => (k ? k.split("\n") : []));
+  }
+
+  /** The id of the worker's process group, when it has one. */
+  get groupId(): number | undefined {
+    return this.grouped && !this.dead ? this.proc?.pid : undefined;
   }
 }
 
 // ── Pool ──────────────────────────────────────────────────────────────
+
+/** A worker none of whose commands ran this long cannot have grown much: not measured. */
+const MEMORY_CHECK_AFTER_MS = 3000;
 
 export class ReplPool {
   private workers: ReplWorker[] = [];
@@ -515,6 +560,47 @@ export class ReplPool {
   }
 
   private release(worker: ReplWorker): void {
+    // A worker that ran something long may now hold GB it will never give back: looked at before it is handed on.
+    if (!worker.dead && worker.longestMs >= MEMORY_CHECK_AFTER_MS && (this.config.maxPrivateMb ?? 0) > 0) {
+      void this.checkMemory(worker).finally(() => this.free(worker));
+      return;
+    }
+    this.free(worker);
+  }
+
+  /** Replace the worker when its own memory has grown past the limit. */
+  private async checkMemory(worker: ReplWorker): Promise<void> {
+    const limit = this.config.maxPrivateMb ?? 0;
+    const longest = worker.longestMs;
+    worker.longestMs = 0;
+    const pgid = worker.groupId;
+    const mb = pgid === undefined ? undefined : await (this.config.memoryProbe ?? groupPrivateMb)(pgid).catch(() => undefined);
+    const heavy = mb === undefined ? longest >= (this.config.heavyCommandMs ?? 30_000) : mb > limit;
+    if (!heavy || worker.dead) return;
+    if (process.env.NODE_ENV !== "test") {
+      console.info(mb === undefined ? `[lean] worker replaced after a command of ${Math.round(longest / 1000)} s (its memory could not be measured)` : `[lean] worker replaced: ${Math.round(mb)} MB of its own memory (limit ${limit} MB, LEAN_REPL_MAX_MB)`);
+    }
+    const imports = worker.importLists;
+    worker.kill();
+    this.workers = this.workers.filter((w) => w !== worker);
+    // Its replacement imports now, while nobody may be waiting, rather than at the next request.
+    const fresh = new ReplWorker(this.config, this.nextId++);
+    this.workers.push(fresh);
+    this.busy.add(fresh);
+    void (async () => {
+      try {
+        await fresh.start();
+        for (const list of imports) await fresh.headerEnv(list);
+      } catch {
+        fresh.kill();
+      }
+      // (the pool was shut down meanwhile: nobody will use it)
+      if (!this.workers.includes(fresh)) fresh.kill();
+      this.free(fresh);
+    })();
+  }
+
+  private free(worker: ReplWorker): void {
     this.busy.delete(worker);
     if (worker.dead) this.workers = this.workers.filter((w) => w !== worker);
     const next = this.waiters.shift();
@@ -553,9 +639,17 @@ export class ReplPool {
 // ── Singleton ─────────────────────────────────────────────────────────
 
 let _pool: ReplPool | null = null;
+let _exitHook = false;
 
 export function getReplPool(sandboxRoot: string): ReplPool {
-  if (!_pool) _pool = new ReplPool(loadReplConfig(sandboxRoot));
+  if (!_pool) {
+    _pool = new ReplPool(loadReplConfig(sandboxRoot));
+    // The workers have process groups of their own: they do not get the terminal's Ctrl-C with Node.
+    if (!_exitHook) {
+      _exitHook = true;
+      process.once("exit", () => _pool?.shutdown());
+    }
+  }
   return _pool;
 }
 

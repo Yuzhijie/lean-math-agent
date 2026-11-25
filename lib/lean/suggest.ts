@@ -11,6 +11,7 @@
  * Everything goes through `verifyLeanSource`, so probes are sanitized,
  * cached and attributed to the run like any other verification.
  */
+import { librarySearch } from "./hammer";
 import { assembleLeanSource } from "./assemble";
 import { proofLayout } from "./feedback";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -67,7 +68,8 @@ const SORRY_WARNING_RE = /declaration uses [`']sorry[`']/;
 export async function librarySearchSuggestions(args: SuggestArgs): Promise<SuggestResult> {
   const started = Date.now();
   const budget = args.timeoutMs ?? Number(process.env.LEAN_SUGGEST_TIMEOUT_MS ?? 60_000);
-  const probes = args.probes ?? DEFAULT_PROBES;
+  // (LEAN_LIBRARY_SEARCH=off: `exact?` / `apply?` build a 1.8 GB index in the worker — hammer.ts)
+  const probes = args.probes ?? (librarySearch() === "off" ? DEFAULT_PROBES.filter((p) => p === "simp?") : DEFAULT_PROBES);
   const empty: SuggestResult = { suggestions: [], unavailable: false, durationMs: 0 };
 
   const run = async (tactic: string): Promise<{ res: LeanVerifyResult; source: string } | undefined> => {
