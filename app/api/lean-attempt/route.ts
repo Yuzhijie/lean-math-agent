@@ -1,8 +1,9 @@
 import { getSessionForRequest } from "@/lib/session-access";
 import { NextResponse } from "next/server";
-import { updateSession } from "@/lib/session-store";
+import { listSessionsFromDisk, sessionOwner, updateSession } from "@/lib/session-store";
+import type { Session } from "@/lib/types";
 import { withUsageScope } from "@/lib/llm/usage-tracker";
-import { answerCandidates, attemptLeanFormalization, leanAttemptRetryable } from "@/lib/pipeline/lean-attempt";
+import { answerCandidates, attemptLeanFormalization, leanAttemptRetryable, problemKey, statementWasAccepted } from "@/lib/pipeline/lean-attempt";
 import { lt } from "@/lib/llm/output-locale";
 import { modelRoute } from "@/lib/model-route";
 import { withRequestEvalMode } from "@/lib/eval-mode";
@@ -37,6 +38,7 @@ async function handlePOST(req: Request) {
         sessionId: session.id,
         // "Try again" after a failure searches harder than the first attempt.
         ...(session.lean_proof_attempt?.attempted ? { budget: "normal", previous: session.lean_proof_attempt } : {}),
+        pool: await statementsElsewhere(session),
       });
     } catch (e) {
       updateSession(session.id, { pipeline_stage: "complete" });
@@ -45,6 +47,25 @@ async function handlePOST(req: Request) {
     updateSession(session.id, { lean_proof_attempt: attempt, pipeline_stage: "complete" });
     return NextResponse.json({ lean_proof_attempt: attempt, metrics: metrics() });
   }));
+}
+
+/** Statements of the same problem that passed the checks in the caller's other sessions (newest first). */
+async function statementsElsewhere(session: Session): Promise<string[]> {
+  const key = problemKey(session.problem_text);
+  if (!key) return [];
+  try {
+    const owner = sessionOwner(session);
+    const out: string[] = [];
+    for (const s of await listSessionsFromDisk(owner)) {
+      if (s.id === session.id || problemKey(s.problem_text) !== key) continue;
+      const a = s.lean_proof_attempt;
+      if (a?.formal_statement && (a.success || statementWasAccepted(a))) out.push(a.formal_statement);
+      out.push(...(a?.earlier_statements ?? []));
+    }
+    return out.slice(0, 8);
+  } catch {
+    return [];
+  }
 }
 
 // Signed-in caller, spend limit and rate limit checked; model calls charged to the caller (lib/model-route.ts).

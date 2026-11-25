@@ -85,3 +85,34 @@ describe("the script", () => {
     expect(r.reason).toMatch(/only 7 ≤ \|U\|/);
   });
 });
+
+// The same problem written as "the least p with such sets inside Fin p" — the form the model chose the next
+// time it formalized the session's problem.
+describe("the least number of elements", () => {
+  const LEAST =
+    ": let Good : ℕ → Prop := fun n => ∃ A : Fin 7 → Finset (Fin n), (∀ i : Fin 7, A i ⊆ (Finset.univ : Finset (Fin n))) ∧ (∀ x : Fin n, x ∈ (Finset.univ : Finset (Fin n)) ↔ ∃ i : Fin 7, x ∈ A i) ∧ (∀ i j : Fin 7, i ≠ j → ∃ x : Fin n, x ∈ A i ∧ x ∈ A j) ∧ (∀ x : Fin n, x ∈ (Finset.univ : Finset (Fin n)) → ((Finset.univ : Finset (Fin 7)).filter (fun i : Fin 7 => x ∈ A i)).card ≤ 3); IsLeast {n : ℕ | Good n} 7";
+
+  it("is read behind its helper let, with the conditions as they stand", async () => {
+    const { pairLeastShape } = await import("@/lib/lean/optimize/paircover");
+    const st = pairLeastShape(LEAST)!;
+    expect(st).toMatchObject({ n: 7, k: 3, m: 7, pattern: "hc0, hc1, hc2, hc3", hyps: ["hc0", "hc1", "hc2", "hc3"] });
+    expect(st.opening[0]).toBe("intro Good");
+    expect(st.opening[1]).toMatch(/^show IsLeast \{n : ℕ \| \(∃ A : Fin 7 → Finset \(Fin n\)/);
+    // without a let, and grouped
+    expect(pairLeastShape(": IsLeast {p : ℕ | ∃ S : Fin 6 → Finset (Fin p), ((∀ i j : Fin 6, i ≠ j → (S i ∩ S j).Nonempty) ∧ (∀ x : Fin p, (Finset.univ.filter (fun i => x ∈ S i)).card ≤ 2))} 15")).toMatchObject({ n: 6, k: 2, m: 15, pairTerm: "fun i j hij => (hc0 i j hij).imp fun _ hx => Finset.mem_inter.mp hx", degTerm: "hc1" });
+    expect(pairLeastShape(": IsLeast {n : ℕ | 3 ∣ n ∧ 0 < n} 3")).toBeUndefined();
+  });
+
+  it("the proof states what it needs in its own words and lets Lean pick the condition that gives it", async () => {
+    const { pairLeastShape, pairLeastScript } = await import("@/lib/lean/optimize/paircover");
+    const { tactics } = pairLeastScript(pairLeastShape(LEAST)!);
+    expect(tactics).toContain("have core_ : ∀ (p_ : ℕ) (A : Fin 7 → Finset (Fin p_))");
+    expect(tactics).toContain("  · exact hc2\n");
+    expect(tactics).toContain("  · exact fun x => hc3 x (Finset.mem_univ x)");
+    // a condition written some other way: Lean is left to pick among the conditions
+    const loose = pairLeastScript({ ...pairLeastShape(LEAST)!, pairTerm: undefined, degTerm: undefined }).tactics!;
+    expect(loose).toContain("first | with_reducible exact hc0 | with_reducible exact hc1");
+    expect(tactics).not.toMatch(/native_decide|sorry/);
+    expect(pairLeastScript({ ...pairLeastShape(LEAST)!, m: 6 }).reason).toMatch(/gives 7 as the least/);
+  });
+});

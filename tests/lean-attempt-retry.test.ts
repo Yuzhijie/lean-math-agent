@@ -25,7 +25,7 @@ vi.mock("@/lib/prover/context", () => ({ buildProverContext: m.buildProverContex
 vi.mock("@/lib/prover/replay", () => ({ replayRecalled: m.replayRecalled }));
 vi.mock("@/lib/lean/proof-memory", () => ({ rememberRepair: m.rememberRepair }));
 
-const { attemptLeanFormalization, parseFormalStatement, statementWasAccepted, previousAttemptFeedback } = await import("@/lib/pipeline/lean-attempt");
+const { attemptLeanFormalization, parseFormalStatement, statementWasAccepted, previousAttemptFeedback, statementPool } = await import("@/lib/pipeline/lean-attempt");
 
 const GCD = {
   theorem_name: "gcd_two_powers",
@@ -80,8 +80,10 @@ describe("the earlier attempt's statement", () => {
 
   it("is reused once only: the next try formalizes anew and tells the formalizer what was tried", async () => {
     const a = await attemptLeanFormalization("p", { answer: "1", previous: { ...FAILED_BEFORE, reused_statement: true, statement_accepted: true } });
-    expect(m.autoformalize).toHaveBeenCalledTimes(1);
-    const args = m.autoformalize.mock.calls[0][0];
+    // the statement stays in the problem's pool: the program's provers get it once more (no model), then the model formalizes anew
+    expect(m.autoformalize).toHaveBeenCalledTimes(2);
+    expect(m.autoformalize.mock.calls[0][0].reuse).toBeDefined();
+    const args = m.autoformalize.mock.calls[1][0];
     expect(args.reuse).toBeUndefined();
     expect(args.feedback).toContain(GCD.formal_statement);
     expect(args.feedback).toContain("neither the program's provers nor the model could prove it");
@@ -107,5 +109,62 @@ describe("the earlier attempt's statement", () => {
     await attemptLeanFormalization("p", { answer: "1" });
     expect(m.autoformalize.mock.calls[0][0].feedback).toBeUndefined();
     expect(m.autoformalize.mock.calls[0][0].reuse).toBeUndefined();
+  });
+});
+
+// Each formalization of a problem is written differently and the program's provers go by how a statement is
+// written: every statement that passed the checks is kept, and each attempt tries the provers on all of them.
+describe("the problem's other accepted statements", () => {
+  const OTHER = "theorem other_shape (n : ℕ) (h : n = 1) : Nat.gcd (2 ^ (2024 : ℕ) + 1) (2 ^ (3036 : ℕ) - 1) = n := by sorry";
+  const reusedOf = (st: string) => {
+    const p = parseFormalStatement(st)!;
+    return { ...GCD, theorem_name: p.theorem_name, theorem_type: p.theorem_type, formal_statement: st, formal_signature: undefined };
+  };
+
+  it("collects them newest first, each once, whatever the spacing", () => {
+    const pool = statementPool({
+      previous: { ...FAILED_BEFORE, statement_accepted: true, earlier_statements: [OTHER, GCD.formal_statement.replace(": Nat", ":  Nat")] },
+      pool: [OTHER, "not a statement"],
+    });
+    expect(pool).toEqual([GCD.formal_statement, OTHER]);
+    // a statement that did not pass the checks is not one of them
+    expect(statementPool({ previous: { ...FAILED_BEFORE, failure_reason: "没能写出一条通过检查的 Lean 陈述" } })).toEqual([]);
+  });
+
+  it("an earlier statement the program can prove is proved before anything is formalized anew", async () => {
+    m.autoformalize.mockImplementation(async (args: { reuse?: { theorem_name: string; theorem_type: string } }) => (args.reuse ? reusedOf(`theorem ${args.reuse.theorem_name} ${args.reuse.theorem_type} := by sorry`) : GCD));
+    // the provers read only the other shape
+    m.hammerTheorem.mockImplementation(async () => undefined);
+    m.verifyLeanSource.mockImplementation(async () => okVerify);
+    m.hammerTheorem.mockResolvedValueOnce(undefined).mockResolvedValueOnce({ tactic: "omega", attempts: [], durationMs: 5 });
+    const a = await attemptLeanFormalization("p", {
+      answer: "1",
+      previous: { ...FAILED_BEFORE, statement_accepted: true, reused_statement: true, earlier_statements: [OTHER] },
+    });
+    expect(a).toMatchObject({ success: true, proved_earlier_statement: true, formal_statement: OTHER });
+    // no formalization by the model: both calls only checked a stored statement again
+    expect(m.autoformalize.mock.calls.every((c) => c[0].reuse)).toBe(true);
+    expect(a.limitations?.join("\n")).toContain("此前通过检查的一条陈述");
+  });
+
+  it("a failed attempt keeps them, with the statement it replaced", async () => {
+    const NEW = { ...GCD, theorem_name: "third_shape", formal_statement: "theorem third_shape : Nat.gcd (2 ^ (2024 : ℕ) + 1) (2 ^ (3036 : ℕ) - 1) = 1 ∧ True := by sorry", theorem_type: ": Nat.gcd (2 ^ (2024 : ℕ) + 1) (2 ^ (3036 : ℕ) - 1) = 1 ∧ True" };
+    m.autoformalize.mockImplementation(async (args: { reuse?: { theorem_name: string; theorem_type: string } }) => (args.reuse ? reusedOf(`theorem ${args.reuse.theorem_name} ${args.reuse.theorem_type} := by sorry`) : NEW));
+    const a = await attemptLeanFormalization("p", {
+      answer: "1",
+      previous: { ...FAILED_BEFORE, statement_accepted: true, reused_statement: true, earlier_statements: [OTHER] },
+    });
+    expect(a.success).toBe(false);
+    expect(a.formal_statement).toBe(NEW.formal_statement);
+    expect(a.earlier_statements).toEqual([GCD.formal_statement, OTHER]);
+    expect(a.limitations?.join("\n")).toContain("此前通过检查的 2 条陈述");
+  });
+
+  it("statements from the caller's other sessions count too", async () => {
+    m.autoformalize.mockImplementation(async (args: { reuse?: { theorem_name: string; theorem_type: string } }) => (args.reuse ? reusedOf(`theorem ${args.reuse.theorem_name} ${args.reuse.theorem_type} := by sorry`) : GCD));
+    m.hammerTheorem.mockResolvedValueOnce({ tactic: "omega", attempts: [], durationMs: 5 });
+    const a = await attemptLeanFormalization("p", { answer: "1", pool: [OTHER] });
+    expect(a).toMatchObject({ success: true, proved_earlier_statement: true, formal_statement: OTHER });
+    expect(m.autoformalize).toHaveBeenCalledTimes(1);
   });
 });

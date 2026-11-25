@@ -15,7 +15,7 @@ import { openRunner, scriptSource } from "../tactic-runner";
 import { proveOptimization } from "./prove";
 import { CLIQUE_MAX_NODES, cliqueScript, cliqueSearch, cliqueTable, maxCoverFamily } from "./clique";
 import { chainScript, chainShape } from "./chains";
-import { pairCoverScript, pairCoverShape } from "./paircover";
+import { pairCoverScript, pairCoverShape, pairLeastScript, pairLeastShape } from "./paircover";
 import { colourFamily, familyEvalCommand, familyScript, maxFamily, parseFamily, readFamilyGraph } from "./family";
 import type { ProofSession } from "../proof-state";
 import { ekrScript, ekrShape, groundEvalCommand, readGround } from "./ekr";
@@ -196,8 +196,9 @@ export async function optimizationProof(args: {
     }
     // "n sets, any two meeting, no element in more than k": the double count over pairs of sets (paircover.ts)
     const cover = pairCoverShape(theoremType);
-    if (cover) {
-      const c = pairCoverScript(cover);
+    const coverLeast = cover ? undefined : pairLeastShape(theoremType);
+    if (cover || coverLeast) {
+      const c = cover ? pairCoverScript(cover) : pairLeastScript(coverLeast!);
       if (c.tactics) {
         const source = scriptSource({ theoremName, theoremType, tactics: c.tactics, useMathlib, heartbeats });
         const verification = await session.verify(sessionId, source, { theoremName, expectedSignature, timeoutMs: Number(process.env.OPTIMIZE_VERIFY_TIMEOUT_MS ?? 300_000) });

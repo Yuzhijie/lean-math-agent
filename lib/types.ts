@@ -363,6 +363,13 @@ export interface LeanProofAttempt {
   statement_accepted?: boolean;
   /** This attempt proved an earlier attempt's statement again instead of formalizing anew. */
   reused_statement?: boolean;
+  /**
+   * The other statements of this problem that passed the checks (earlier attempts, other sessions of the same
+   * problem), newest first. None is thrown away: every attempt tries the program's provers on each of them.
+   */
+  earlier_statements?: string[];
+  /** The statement proved is one of those — not the one this attempt formalized. */
+  proved_earlier_statement?: boolean;
 }
 
 // ── Generated Problem ────────────────────────────────────────────────

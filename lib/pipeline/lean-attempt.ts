@@ -23,7 +23,7 @@ import { readingForm } from "../lean/reading-form";
 import { runProverStages, triedTexts, type StageRun } from "../lean/prover-stages";
 import { checkLeanAvailable, type LeanVerifyResult } from "../lean/sandbox";
 import { scopeNotes, statementScope } from "../lean/statement-scope";
-import { CancelledError } from "../jobs";
+import { CancelledError, throwIfCancelled } from "../jobs";
 import { CostCapError } from "../llm/client";
 import { costCapReached } from "../llm/usage-tracker";
 import { budgetPreset } from "../prover/budget";
@@ -60,6 +60,8 @@ export interface LeanAttemptContext {
   budget?: string;
   /** The stored attempt this one runs again ("再试一次"): its statement is reused or its faults told to the formalizer. */
   previous?: LeanProofAttempt;
+  /** Statements of this same problem that passed the checks elsewhere (the caller's other sessions). */
+  pool?: string[];
 }
 
 /** An answer as plain text: no `$`, `\\boxed{}`, `\\displaystyle` or surrounding spaces. */
@@ -422,16 +424,100 @@ export function previousAttemptFeedback(prev: LeanProofAttempt, statement: strin
   const what = recheck
     ? `It no longer passes the program's checks: ${recheck}`
     : statementWasAccepted(prev)
-      ? `It passed the checks, but neither the program's provers nor the model could prove it. What was tried:\n${said}\nWrite it in the forms the rules recommend (explicit coordinates, the circumcentre or other auxiliary points as lets or an ∃ with their defining equations, polynomial conditions), so the program's provers can read it.`
+      ? `It passed the checks, but neither the program's provers nor the model could prove it. What was tried:\n${said}\nThe program's provers go by how a statement is written, so write it differently this time: in the form the rules give for this kind of problem (geometry: explicit coordinates, auxiliary points as lets or an ∃ with their defining equations, polynomial conditions; sets and families: the IsGreatest / IsLeast / hypothesis forms; counts: a Finset.filter card over a finite type), with plain conditions rather than helper definitions.`
       : `It was rejected: ${prev.failure_reason ?? ""}\n${said}`;
   return `${statement}\n${what}`;
+}
+
+/** A problem's text as a key: before any figure description, without whitespace. */
+export function problemKey(text: string | undefined): string {
+  return (text ?? "").split(/【图|\[Figure/)[0].replace(/\s+/g, "");
+}
+
+/** Most statements kept per problem, and most of them tried per attempt (each within STATEMENT_POOL_BUDGET_MS, default 120 s). */
+const POOL_KEEP = 8;
+const POOL_TRY = 4;
+
+const sameStatement = (a: string | undefined, b: string | undefined) =>
+  !!a && !!b && parseFormalStatement(a)?.theorem_type.replace(/\s+/g, " ") === parseFormalStatement(b)?.theorem_type.replace(/\s+/g, " ");
+
+/**
+ * Every statement of this problem that has passed the checks — the last attempt's, the ones before it, the
+ * caller's other sessions' —, newest first, each once. The model writes the statement differently every time
+ * and the program's provers read a statement by its shape: with only the latest one kept, a statement the
+ * program can prove (or can prove since the code changed) was replaced by one it cannot, and "try again" was
+ * a walk between shapes. Kept together, an attempt proves the problem as soon as any of them is provable.
+ */
+export function statementPool(ctx: Pick<LeanAttemptContext, "previous" | "pool">): string[] {
+  const prev = ctx.previous;
+  const all = [...(prev && statementWasAccepted(prev) && prev.formal_statement ? [prev.formal_statement] : []), ...(prev?.earlier_statements ?? []), ...(ctx.pool ?? [])];
+  const out: string[] = [];
+  for (const st of all) if (parseFormalStatement(st) && !out.some((o) => sameStatement(o, st))) out.push(st);
+  return out.slice(0, POOL_KEEP);
 }
 
 export async function attemptLeanFormalization(problemText: string, ctx: LeanAttemptContext = {}): Promise<LeanProofAttempt> {
   const mark = { accepted: false, reused: false };
   const r = await attemptLean(problemText, ctx, mark);
   const out = mark.accepted ? { ...r, statement_accepted: true, ...(mark.reused ? { reused_statement: true } : {}) } : r;
-  return out.success ? withScopeNotes(out, problemText, ctx) : out;
+  if (out.success) return withScopeNotes(out, problemText, ctx);
+  // nothing proved: the statements stay with the attempt, this one included once it has passed the checks
+  const earlier = statementPool(ctx).filter((st) => !sameStatement(st, out.formal_statement));
+  return earlier.length ? { ...out, earlier_statements: earlier } : out;
+}
+
+type PooledProof = { statement: string; theoremName: string; theoremType: string; proof: NonNullable<Awaited<ReturnType<typeof proveWithoutModel>>["proof"]>; signature?: string };
+
+/** The attempt's result when one of the problem's other statements was proved. */
+async function pooledSuccess(hit: PooledProof, problemText: string, notes: string[]): Promise<LeanProofAttempt> {
+  const remembered = await rememberVerifiedProof({ theoremName: hit.theoremName, theoremType: hit.theoremType, tactics: hit.proof.tactics, strategy: hit.proof.strategy, problemText, source: LEAN_ATTEMPT_SOURCE });
+  return {
+    attempted: true,
+    success: true,
+    formal_statement: hit.statement,
+    proof_code: hit.proof.source,
+    axioms: hit.proof.verification.axioms?.axioms,
+    statement_locked: hit.signature !== undefined && hit.proof.verification.signatureMatch === true,
+    verifier: hit.proof.verification.backend,
+    strategy: hit.proof.strategy,
+    attempts: hit.proof.attempts,
+    statement_accepted: true,
+    proved_earlier_statement: true,
+    limitations: [
+      ...notes,
+      lt(
+        "证明的是这道题此前通过检查的一条陈述（每次形式化写法不同，程序的证明器按写法识别；通过检查的陈述都保留并重试）",
+        "What was proved is a statement of this problem that passed the checks earlier (each formalization is written differently and the program's provers go by how it is written; every statement that passed is kept and tried again)",
+      ),
+    ],
+    ...(remembered ? { remembered: true } : {}),
+  };
+}
+
+/**
+ * The program's provers on the problem's other accepted statements (no model: the checks the program can
+ * repeat — it elaborates, Lean finds no counterexample — and the stage table within a short budget).
+ */
+async function provePooled(
+  problemText: string,
+  statements: string[],
+  sessionId: string,
+): Promise<PooledProof | undefined> {
+  const budgetMs = Number(process.env.STATEMENT_POOL_BUDGET_MS ?? 120_000);
+  for (const st of statements.slice(0, POOL_TRY)) {
+    throwIfCancelled();
+    const parsed = parseFormalStatement(st);
+    if (!parsed) continue;
+    try {
+      const again = await autoformalize({ problemText, reuse: parsed });
+      if (!again.accepted) continue;
+      const auto = await proveWithoutModel({ sessionId, theoremName: again.theorem_name, theoremType: again.theorem_type, expectedSignature: again.formal_signature, useMathlib: true, huge: !!hugePower(st), budgetMs });
+      if (auto.proof) return { statement: again.formal_statement ?? st, theoremName: again.theorem_name, theoremType: again.theorem_type, proof: auto.proof, signature: again.formal_signature };
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -464,6 +550,8 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     const prev = ctx.previous;
     const prevStatement = parseFormalStatement(prev?.formal_statement);
     let feedback: string | undefined;
+    /** the last attempt's statement, when it does not pass the checks any more */
+    let failsNow: string | undefined;
     if (prev && prevStatement && statementWasAccepted(prev) && !prev.reused_statement) {
       const again = await autoformalize({ problemText, reuse: prevStatement });
       if (again.accepted) {
@@ -474,10 +562,23 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
       } else {
         const why = again.validation_results.filter((v) => !v.pass).map((v) => `L${v.layer}: ${v.detail}`).join("\n");
         feedback = previousAttemptFeedback(prev, prev.formal_statement!, why);
+        failsNow = prev.formal_statement;
         notes.push(lt(`上次的陈述没有通过现在的检查，重新形式化（${why.split("\n")[0].slice(0, 160)}）`, `Last time's statement fails the current checks, so the problem was formalized anew (${why.split("\n")[0].slice(0, 160)})`));
       }
     } else if (prev && prevStatement) {
       feedback = previousAttemptFeedback(prev, prev.formal_statement!);
+    }
+    // About to formalize anew: first the statements of this problem that already passed the checks — the
+    // program's provers may read one of them (or read it now), and no model call is needed then.
+    let poolTried = false;
+    if (!formal?.accepted) {
+      const pool = statementPool(ctx).filter((st) => !sameStatement(st, failsNow));
+      if (pool.length && (await checkLeanAvailable()).ok) {
+        poolTried = true;
+        const hit = await provePooled(problemText, pool, sessionId);
+        if (hit) return pooledSuccess(hit, problemText, notes);
+        notes.push(lt(`这道题此前通过检查的 ${Math.min(pool.length, POOL_TRY)} 条陈述，程序的证明器仍未证出，重新形式化`, `The program's provers still did not prove the ${Math.min(pool.length, POOL_TRY)} statement(s) of this problem that passed the checks earlier; formalizing anew`));
+      }
     }
     for (let k = 0; !formal?.accepted && k < answers.length; k++) {
       const shaped = answers[k] ? normalizeAnswer(answers[k], problemText) : undefined;
@@ -582,6 +683,16 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         ),
         limitations: [...notes, lt(`已尝试：${tried.join("；")}`, `Tried: ${tried.join("; ")}`)],
       };
+    }
+
+    // The problem's other accepted statements: one of them may be what the program's provers read.
+    const others = poolTried ? [] : statementPool(ctx).filter((st) => !sameStatement(st, formal_statement));
+    if (others.length) {
+      const hit = await provePooled(problemText, others, sessionId);
+      if (hit) {
+        return pooledSuccess(hit, problemText, notes);
+      }
+      tried.push(lt(`这道题此前通过检查的另外 ${Math.min(others.length, POOL_TRY)} 条陈述（程序的证明器）`, `${Math.min(others.length, POOL_TRY)} other statement(s) of this problem that passed the checks earlier (the program's provers)`));
     }
 
     // Proof memory: verified proofs of similar statements, tried verbatim first (no model call),
