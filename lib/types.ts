@@ -376,7 +376,10 @@ export interface LeanProofAttempt {
 export interface GeneratedProblem {
   id: string;
   statement: string;
+  /** The final answer only (a claim to prove: the key idea). */
   answer: string;
+  /** The worked solution, when the writer gave one. */
+  solution?: string;
   hints: string[];
   grade_level: GradeLevel;
   difficulty: DifficultyLevel;

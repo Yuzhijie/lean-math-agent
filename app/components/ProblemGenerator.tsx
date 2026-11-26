@@ -13,7 +13,7 @@ import { QuestionFigure } from "./QuestionFigure";
 import { FigurePanel } from "./FigurePanel";
 import { BankTemplateControls, MatchHint, perQuestion, useBanks, type BankTemplateValue } from "./BankTemplateControls";
 import type { SolvedFigure } from "@/lib/figure/spec";
-import { cardStatus, checkIssues, readNdjson, type CheckedMeta, type CheckKey, type ProgressLine } from "@/lib/bank/generation-view";
+import { cardStatus, checkIssues, readNdjson, withoutAnswers, type CheckedMeta, type CheckKey, type ProgressLine } from "@/lib/bank/generation-view";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -184,7 +184,7 @@ export function ProblemGenerator({ mode: modeProp, onUseProblem, onFormalize, on
     }
     const href = stashWorksheet({
       title: tr("练习题", "Practice questions"),
-      questions: problems.map((p) => ({ id: p.id, stem: p.statement, answer: p.answer, solution: p.hints.length ? p.hints.map((h, i) => `${i + 1}. ${h}`).join("\n") : undefined, figureSvg: p.bank?.figure?.svg ?? p.diagram_svg, passed: p.bank?.passed })),
+      questions: problems.map((p) => ({ id: p.id, stem: p.statement, answer: p.answer, solution: p.solution ?? (p.hints.length ? p.hints.map((h, i) => `${i + 1}. ${h}`).join("\n") : undefined), figureSvg: p.bank?.figure?.svg ?? p.diagram_svg, passed: p.bank?.passed })),
     });
     window.open(href, "_blank");
   }
@@ -674,7 +674,7 @@ function ProblemCard({
                 return (
                   <span
                     key={k}
-                    title={c.detail}
+                    title={withoutAnswers(c.detail)}
                     className={cn(
                       "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]",
                       c.skipped ? "border-border/60 text-muted-foreground" : c.ok ? "border-success/40 text-success" : "border-destructive/40 text-destructive",
@@ -800,6 +800,18 @@ function ProblemCard({
               {tr("答案", "Answer")}
             </p>
             <MathText text={problem.answer} />
+            {problem.verification?.independent_answer && !problem.verification.checks.answer.ok && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {tr("独立解答：", "Independent answer: ")}
+                <MathText text={problem.verification.independent_answer} />
+              </p>
+            )}
+            {problem.solution && (
+              <div className="mt-3 border-t border-success/20 pt-2 text-[13px] leading-relaxed text-card-foreground/90">
+                <p className="mb-1 text-xs font-semibold text-success">{tr("解答过程", "Worked solution")}</p>
+                <MathText text={problem.solution} />
+              </div>
+            )}
           </div>
         )}
       </CardContent>

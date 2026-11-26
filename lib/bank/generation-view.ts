@@ -30,13 +30,33 @@ export interface CheckIssue {
   detail: string;
 }
 
+/**
+ * A check's words for the card itself — the reason line and the chip's tooltip, shown without
+ * anyone asking: the same sentence without the answers in it. A generated question is often
+ * looked at with students watching or handed on as it stands; "独立解答为 丙、戊，与答案 … 不一致"
+ * printed both answers (once a whole worked solution) on the card. The full sentence stays in
+ * "检查详情", the answer behind "查看答案".
+ */
+export function withoutAnswers(detail: string, en = /^[\x00-\x7f]*$/.test(detail)): string {
+  const recheck = /高强度复核|high-effort re-check/.test(detail) ? (en ? " (high-effort re-check)" : "（高强度复核）") : "";
+  if (/^独立解答为[\s\S]*不一致|^(?:the )?independent answer is /.test(detail))
+    return (en ? "the independent answer differs from the question's answer — both are in the check details" : "独立解答与题目答案不一致（两个答案见“检查详情”）") + recheck;
+  if (/^独立解答一致|^(?:the )?independent answer agrees/.test(detail)) {
+    const how = detail.match(/（(程序比对|模型判断形式等价)）|\((compared by the program|judged equivalent by a model)\)/)?.[0] ?? "";
+    return (en ? "the independent answer agrees" + (how ? " " + how : "") : "独立解答一致" + how) + recheck;
+  }
+  if (/^程序计算核对|^computed by the program/.test(detail)) return en ? "the program's own computation agrees" : "程序计算核对一致";
+  if (/无法与独立解答|无法比较|cannot be compared|could not be compared/.test(detail)) return en ? "the answer could not be compared with the independent answer" : "答案无法与独立解答比较";
+  return detail;
+}
+
 /** The checks worth showing on the card without opening the details: failures first, then those to review. */
 export function checkIssues(meta: Pick<CheckedMeta, "checks">): CheckIssue[] {
   const failed = CHECK_KEYS.flatMap((k): CheckIssue[] => {
     const c = meta.checks[k];
-    return c && !c.ok && !c.skipped ? [{ key: k, kind: "failed", detail: c.detail }] : [];
+    return c && !c.ok && !c.skipped ? [{ key: k, kind: "failed", detail: withoutAnswers(c.detail) }] : [];
   });
-  const review = CHECK_KEYS.flatMap((k): CheckIssue[] => (needsReview(meta.checks[k]) ? [{ key: k, kind: "review", detail: meta.checks[k]!.detail }] : []));
+  const review = CHECK_KEYS.flatMap((k): CheckIssue[] => (needsReview(meta.checks[k]) ? [{ key: k, kind: "review", detail: withoutAnswers(meta.checks[k]!.detail) }] : []));
   return [...failed, ...review];
 }
 

@@ -9,8 +9,9 @@ import { generateProblemResponseSchema } from "../schemas";
 import { chatJson } from "./client";
 import { buildGeneratorPrompt } from "./agent-prompt";
 import { verifyAndFixAnswer } from "./answer-verifier";
+import { splitAnswer } from "./answer-split";
 import { lt } from "./output-locale";
-import { failureNote, verifyGenerated } from "./verify-generated";
+import { failureNote, isProofProblem, verifyGenerated } from "./verify-generated";
 import { generationStats, logGeneration, measured, type StageClock } from "../generation-stats";
 import type { ExamKind } from "../exam/types";
 
@@ -99,7 +100,7 @@ async function writeProblems(options: GenerateProblemOptions, count: number, rej
   const feedback = rejected.length
     ? `\n\n下面这些题已被检查否决（答案与独立解答不一致、结论不成立、题目有缺陷或 Lean 陈述有反例），不要再出类似的错误题：\n${rejected.slice(-8).join("\n")}`
     : "";
-  const userPrompt = `请生成 ${count} 道${getGradeLabel(gradeLevel)}${getDifficultyLabel(difficulty)}的${getDomainLabel(domain)}题目。每道题都必须有确定、正确的答案；要证明的结论必须为真（先用具体数值和特殊情形检验）。${focusPrompt(options.focus)}${feedback}`;
+  const userPrompt = `请生成 ${count} 道${getGradeLabel(gradeLevel)}${getDifficultyLabel(difficulty)}的${getDomainLabel(domain)}题目。每道题都必须有确定、正确的答案；answer 只写最终答案（不写过程），解题过程写在 solution；要证明的结论必须为真（先用具体数值和特殊情形检验）。${focusPrompt(options.focus)}${feedback}`;
   const response = await chatJson({
     system: systemPrompt,
     user: userPrompt,
@@ -109,7 +110,11 @@ async function writeProblems(options: GenerateProblemOptions, count: number, rej
     timeoutMs: GENERATE_TIMEOUT_MS,
     maxRetries: 0, // skip Zod retry to stay within time budget
   });
-  return response.problems.slice(0, count).map((p) => ({ ...verifyAndFixAnswer(p), id: randomUUID() }));
+  return response.problems.slice(0, count).map((p) => {
+    const fixed = verifyAndFixAnswer(p);
+    // a proof's "answer" is its key idea, which may be long; any other answer is the final answer alone
+    return { ...(isProofProblem(fixed.statement) ? fixed : splitAnswer(fixed)), id: randomUUID() };
+  });
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {

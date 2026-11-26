@@ -90,6 +90,7 @@ export function fromBuiltin(p: GeneratedProblem, part: ExamPart): ExamQuestion {
     stem,
     ...(options ? { options } : {}),
     answer,
+    ...(p.solution ? { solution: p.solution } : {}),
     hints: p.hints ?? [],
     knowledge_points: part.knowledge_points,
     difficulty: part.difficulty,

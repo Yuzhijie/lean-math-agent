@@ -159,6 +159,11 @@ export const competitionDomainSchema = z.enum(COMPETITION_DOMAINS);
 export const generatedProblemSchema = z.object({
   statement: z.string().min(10),
   answer: z.string().min(1),
+  // The worked solution, apart from the final answer (older prompts had both in `answer`)
+  solution: z
+    .string()
+    .nullish()
+    .transform((v) => v?.trim() || undefined),
   // Lenient: models occasionally return 6+ hints; keep the first 5 instead of failing
   hints: z
     .array(z.string().min(1))

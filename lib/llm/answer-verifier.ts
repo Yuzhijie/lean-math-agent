@@ -133,6 +133,10 @@ export interface VerificationResult {
 export function verifyAndFixAnswer(
   problem: Omit<GeneratedProblem, "id">,
 ): Omit<GeneratedProblem, "id"> {
+  // Only a bare computation: "the first a op b in the text" of any other problem is not what it
+  // asks ("5 × 11" inside a number-theory problem turned its answer 931095 into 55, and the
+  // answer check then rejected a correct problem).
+  if (!bareArithmetic(problem.statement)) return problem;
   const result = verifyAnswer(problem);
   if (result.corrected) {
     return {

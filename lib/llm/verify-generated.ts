@@ -27,6 +27,7 @@ import { compareAnswers } from "../grading/mark";
 import { hugePower } from "../compute/nat-expr";
 import { bareArithmetic, verifyAnswer } from "./answer-verifier";
 import { baseSolveEffort, escalates, type SolveEffort } from "../generation-effort";
+import { looksLikeWorking } from "./answer-split";
 
 const PROOF_RE = /求证|证明|试说明|说明理由|prove|show that/i;
 
@@ -43,7 +44,7 @@ const solveOut = z.object({
 
 const SOLVE_SYSTEM = `You are a careful mathematician checking a newly written problem before students get it. Solve it yourself, completely and independently.
 - First decide whether it is well posed: all data needed are given, nothing contradicts, the question has a definite answer (for "find all"/"how many" questions: the complete answer). If not, well_posed = false and say why in "issue".
-- A question asking for a value: "answer" = the final answer only (number, expression, set, choice letter).
+- A question asking for a value: "answer" = the final answer only (number, expression, set, choice letter, the names asked for) — no construction, example, justification or restating of the question.
 - A claim to prove ("证明…", "求证…", "prove that …"): check whether the claim is TRUE — compute concrete instances, test edge cases and degenerate configurations, and look for a counterexample before you believe it. "claim_holds" = true / false, "answer" = "true" / "false", "issue" = the counterexample or the gap when false.
 Return JSON {"well_posed": bool, "issue": string|null, "answer": string, "claim_holds": bool|null}.`;
 
@@ -51,8 +52,8 @@ const sameOut = z.object({ same: z.boolean(), reason: z.string().default("") });
 
 async function sameAnswer(statement: string, a: string, b: string): Promise<boolean> {
   const r = await chatJson({
-    system: 'Two answers to the same math problem. Are they mathematically equal (any equivalent form counts; a "find all" answer must have the same set)? Return JSON {"same": bool, "reason": string}.',
-    user: `Problem:\n${statement.slice(0, 4000)}\n\nAnswer 1: ${a}\nAnswer 2: ${b}`,
+    system: 'Two answers to the same math problem. Are they mathematically equal (any equivalent form counts; a "find all" answer must have the same set; when an answer comes with its working or an example, compare what it concludes)? Return JSON {"same": bool, "reason": string}.',
+    user: `Problem:\n${statement.slice(0, 4000)}\n\nAnswer 1: ${a.slice(0, 3000)}\nAnswer 2: ${b.slice(0, 3000)}`,
     schema: sameOut,
     schemaName: "same_answer",
     reasoningEffort: "low",
@@ -106,7 +107,8 @@ async function solveOnce(p: GeneratedProblem, effort: SolveEffort | undefined): 
   }
   const indep = r.answer.trim();
   if (!indep) return { check: skip(lt("独立解题没有给出答案", "the independent solve gave no answer")) };
-  let same = compareAnswers(indep, p.answer);
+  // the program compares answers, not working: text that still carries its working goes to the model
+  let same = looksLikeWorking(p.answer) || looksLikeWorking(indep) ? undefined : compareAnswers(indep, p.answer);
   let how = lt("程序比对", "compared by the program");
   if (same === undefined) {
     try {
@@ -122,6 +124,17 @@ async function solveOnce(p: GeneratedProblem, effort: SolveEffort | undefined): 
       : fail(lt(`独立解答为 ${indep}，与答案 ${p.answer} 不一致`, `the independent answer is ${indep}, not ${p.answer}`)),
     independent: indep,
   };
+}
+
+/**
+ * Time for the proof attempt of one generated problem (GENERATE_LEAN_PROOF_MS, default 30 s; 0 =
+ * none). "Lean 已证" is a bonus that decides nothing — the problem passes on the answer check and
+ * the counterexample search — and with the stage table's own 15 minutes it was most of the wait:
+ * 16–435 s per question against the independent solve's 10–60 s.
+ */
+export function proofBudgetMs(): number {
+  const n = Number(process.env.GENERATE_LEAN_PROOF_MS ?? 30_000);
+  return Number.isFinite(n) && n >= 0 ? n : 30_000;
 }
 
 async function leanChecks(
@@ -157,6 +170,8 @@ async function leanChecks(
   let lean: GeneratedVerification["lean"] = { statement: formal.formal_statement, proved: false };
   // a proof is a bonus: not worth Lean's time for a problem whose answer check already failed
   if (await answerFailed) return { check: found, lean, proofSkipped: true };
+  const budgetMs = proofBudgetMs();
+  if (budgetMs <= 0) return { check: found, lean };
   try {
     const r = await proveWithoutModel({
       sessionId: "generate-verify",
@@ -165,6 +180,7 @@ async function leanChecks(
       expectedSignature: formal.formal_signature,
       useMathlib: true,
       huge: !!hugePower(formal.theorem_type),
+      budgetMs,
     });
     if (r.proof) lean = { statement: r.proof.source, proved: true, strategy: r.proof.strategy };
   } catch {

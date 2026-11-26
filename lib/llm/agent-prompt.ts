@@ -228,7 +228,8 @@ You create original, well-posed mathematical problems in Chinese.
 ## Output Format
 For each problem, provide:
 - **statement**: Complete problem statement in Chinese. Use $...$ for inline math.
-- **answer**: The answer/solution in Chinese. For proof problems, provide the key insight.
+- **answer**: The FINAL ANSWER ONLY, as short as it can be written: a number (with its unit), an expression, a set, a choice letter, the names asked for ("丙、戊"). No working, no reasoning, no "因为…所以…", no restating of the question — it is compared with an independent solve by a program. For proof problems: the key insight in one sentence.
+- **solution**: The worked solution in Chinese (the steps that lead to the answer). Everything that explains goes here, never into "answer".
 - **hints**: 1-5 progressive hints in Chinese, from subtle to revealing.
 - **grade_level**: one of elementary, middle, high, university
 - **difficulty**: one of standard, advanced, competition
