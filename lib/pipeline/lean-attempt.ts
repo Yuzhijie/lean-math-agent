@@ -32,6 +32,7 @@ import { replayRecalled } from "../prover/replay";
 import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
+import { loadConfig } from "../llm/config";
 
 /** The placeholder a solve returns when the Lean step was not run automatically. */
 export function manualLeanAttempt(): LeanProofAttempt {
@@ -62,6 +63,26 @@ export interface LeanAttemptContext {
   previous?: LeanProofAttempt;
   /** Statements of this same problem that passed the checks elsewhere (the caller's other sessions). */
   pool?: string[];
+  /**
+   * Who proves. "program": the routes that need no model (stage table, statement pool, memory replay); when
+   * they fail the attempt stops there and says the model may be tried, at a cost (`model_offer`) — the Lean
+   * tab's run. "model": the user's answer to that offer — the statement that passed the checks is kept and
+   * the model writes proofs; the program's routes, which have just failed on it, are not run again.
+   * Unset: both in one run, as before (the end-to-end evaluation, a solve with `lean_attempt`).
+   */
+  prover?: "program" | "model";
+}
+
+/** The model that would write the proofs and its price per million tokens, for the offer. */
+function modelOffer(): NonNullable<LeanProofAttempt["model_offer"]> {
+  try {
+    const cfg = loadConfig();
+    const model = (cfg.roles.prover[0] ?? cfg.primary).model;
+    const price = cfg.prices[model];
+    return { model, ...(price ? { price } : {}) };
+  } catch {
+    return { model: "" };
+  }
 }
 
 /** An answer as plain text: no `$`, `\\boxed{}`, `\\displaystyle` or surrounding spaces. */
@@ -552,13 +573,17 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     let feedback: string | undefined;
     /** the last attempt's statement, when it does not pass the checks any more */
     let failsNow: string | undefined;
-    if (prev && prevStatement && statementWasAccepted(prev) && !prev.reused_statement) {
+    if (prev && prevStatement && statementWasAccepted(prev) && (!prev.reused_statement || ctx.prover === "model")) {
       const again = await autoformalize({ problemText, reuse: prevStatement });
       if (again.accepted) {
         formal = again;
         formal_statement = again.formal_statement;
         mark.reused = true;
-        notes.push(lt("沿用上次通过检查的陈述，用当前代码重新证明（没有重新形式化）", "The statement that passed the checks last time was proved again with the current code (not formalized anew)"));
+        notes.push(
+          ctx.prover === "model"
+            ? lt("沿用程序没能证出的那条陈述，交给模型写证明（没有重新形式化）", "The statement the program could not prove was given to the model as it is (not formalized anew)")
+            : lt("沿用上次通过检查的陈述，用当前代码重新证明（没有重新形式化）", "The statement that passed the checks last time was proved again with the current code (not formalized anew)"),
+        );
       } else {
         const why = again.validation_results.filter((v) => !v.pass).map((v) => `L${v.layer}: ${v.detail}`).join("\n");
         feedback = previousAttemptFeedback(prev, prev.formal_statement!, why);
@@ -571,6 +596,8 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     // About to formalize anew: first the statements of this problem that already passed the checks — the
     // program's provers may read one of them (or read it now), and no model call is needed then.
     let poolTried = false;
+    /** the model was asked for after the program's routes failed on this very statement: they are not run again */
+    const modelOnly = ctx.prover === "model" && mark.reused;
     if (!formal?.accepted) {
       const pool = statementPool(ctx).filter((st) => !sameStatement(st, failsNow));
       if (pool.length && (await checkLeanAvailable()).ok) {
@@ -666,7 +693,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     const huge = hugePower(formal.formal_statement ?? theoremType);
 
     // 1. Without a model: automation, single tactics, the order proof the program writes.
-    const auto = await proveWithoutModel({ sessionId, theoremName, theoremType, expectedSignature, useMathlib, huge: !!huge });
+    const auto = modelOnly ? { tried: [lt("程序的各条证明路线（上一步，未证出）", "the program's own routes (the step before; no proof)")], stages: [], proof: undefined } : await proveWithoutModel({ sessionId, theoremName, theoremType, expectedSignature, useMathlib, huge: !!huge });
     const tried = auto.tried;
     if (auto.proof) return done(auto.proof.verification, auto.proof.source, { strategy: auto.proof.strategy, attempts: auto.proof.attempts }, auto.proof.tactics);
 
@@ -686,7 +713,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     }
 
     // The problem's other accepted statements: one of them may be what the program's provers read.
-    const others = poolTried ? [] : statementPool(ctx).filter((st) => !sameStatement(st, formal_statement));
+    const others = poolTried || modelOnly ? [] : statementPool(ctx).filter((st) => !sameStatement(st, formal_statement));
     if (others.length) {
       const hit = await provePooled(problemText, others, sessionId);
       if (hit) {
@@ -698,7 +725,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     // Proof memory: verified proofs of similar statements, tried verbatim first (no model call),
     // then given to the prover as worked examples together with the retrieved Mathlib lemmas.
     const proverContext = await buildProverContext({ theoremType, problemText, useMathlib });
-    if (proverContext.recalled.length && !huge) {
+    if (proverContext.recalled.length && !huge && !modelOnly) {
       const replay = await replayRecalled({ sessionId, theoremName, theoremType, recalled: proverContext.recalled, expectedSignature, useMathlib });
       if (replay) return done(replay.verification, replay.source, { strategy: "memory", attempts: replay.tried }, replay.tactics);
       tried.push(lt(`证明记忆里 ${proverContext.recalled.length} 个相似题的已验证证明（原样重放）`, `${proverContext.recalled.length} verified proof(s) of similar problems from memory (replayed as is)`));
@@ -725,6 +752,23 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
           `The statement asks Lean to check about ${sizeText(cases!)} cases one by one, which it cannot do (automation and direct computation run out of recursion depth or time); a proof has to derive the count from the structure, e.g. split the modulus into coprime parts and count each — a long structured proof`,
         ),
       );
+    }
+
+    // The Lean tab's first run stops here: everything that costs nothing has been tried, and the
+    // model's proofs cost money — the user decides (the route's `use_model`).
+    if (ctx.prover === "program" && wholeProofEnabled()) {
+      const offer = modelOffer();
+      return {
+        attempted: true,
+        success: false,
+        formal_statement,
+        failure_reason: lt(
+          "陈述通过了检查，但程序自己的证明路线没有证出。可以让模型尝试写证明——会产生模型费用",
+          "The statement passed the checks, but the program's own routes did not prove it. The model can try to write a proof — this costs model usage",
+        ),
+        limitations: [...notes, lt(`已尝试（不用模型）：${tried.join("；")}`, `Tried (no model): ${tried.join("; ")}`), ...limitations],
+        model_offer: offer,
+      };
     }
 
     // 2. The whole-proof prover loop, with the solution as sketch.

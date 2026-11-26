@@ -370,6 +370,11 @@ export interface LeanProofAttempt {
   earlier_statements?: string[];
   /** The statement proved is one of those — not the one this attempt formalized. */
   proved_earlier_statement?: boolean;
+  /**
+   * The program's own routes failed and the model has not been asked: it may be, at a cost
+   * (the model that would write the proofs and its price in USD per million tokens, when known).
+   */
+  model_offer?: { model: string; price?: { input: number; output: number } };
 }
 
 // ── Generated Problem ────────────────────────────────────────────────

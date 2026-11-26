@@ -14,7 +14,7 @@ import { withRequestEvalMode } from "@/lib/eval-mode";
  * X"), or of a proof problem (proof_problem: the claim itself is formalized, no answer).
  */
 async function handlePOST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { session_id?: string };
+  const body = (await req.json().catch(() => ({}))) as { session_id?: string; use_model?: boolean };
   if (!body.session_id?.trim()) {
     return NextResponse.json({ error: "session_id required" }, { status: 400 });
   }
@@ -38,6 +38,9 @@ async function handlePOST(req: Request) {
         sessionId: session.id,
         // "Try again" after a failure searches harder than the first attempt.
         ...(session.lean_proof_attempt?.attempted ? { budget: "normal", previous: session.lean_proof_attempt } : {}),
+        // The program first; the model only when the user asks for it after the program failed (it costs
+        // money). An evaluation run measures the whole product in one call, as before.
+        ...(req.headers.get("x-eval-run") ? {} : { prover: body.use_model === true ? ("model" as const) : ("program" as const) }),
         pool: await statementsElsewhere(session),
       });
     } catch (e) {

@@ -1267,8 +1267,8 @@ export default function Home() {
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/20 bg-primary/5 px-4 py-3">
                           <p className="text-sm text-muted-foreground">
                             {tr(
-                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。",
-                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes.",
+                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。先由程序自己证明；程序证不出时会询问是否让模型尝试（收费）。",
+                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes. The program tries first; if it cannot prove it, you are asked whether the model should try (at a cost).",
                             )}
                           </p>
                           <Button
@@ -1356,9 +1356,37 @@ export default function Home() {
                               loading={busy === "lean-attempt"}
                             >
                               <Play className="h-3.5 w-3.5" />
-                              {busy === "lean-attempt" ? tr("形式化中…", "Formalizing…") : tr("再试一次", "Try again")}
+                              {busy === "lean-attempt" ? tr("形式化中…", "Formalizing…") : leanProofAttempt.model_offer ? tr("程序再试一次", "Program: try again") : tr("再试一次", "Try again")}
                             </Button>
                           )}
+                        </div>
+                      )}
+
+                      {leanProofAttempt.model_offer && !leanProofAttempt.success && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+                          <span className="text-muted-foreground">
+                            {tr("可以让模型尝试写证明，会产生费用", "The model can try to write a proof, at a cost")}
+                            {leanProofAttempt.model_offer.model &&
+                              tr(`：模型 ${leanProofAttempt.model_offer.model}`, `: model ${leanProofAttempt.model_offer.model}`)}
+                            {leanProofAttempt.model_offer.price
+                              ? leanProofAttempt.model_offer.price.input === 0 && leanProofAttempt.model_offer.price.output === 0
+                                ? tr("（价格表里记为 0，本地模型）", " (priced 0 in the price table: a local model)")
+                                : tr(
+                                    `，每百万 token 输入 $${leanProofAttempt.model_offer.price.input} / 输出 $${leanProofAttempt.model_offer.price.output}`,
+                                    `, $${leanProofAttempt.model_offer.price.input} in / $${leanProofAttempt.model_offer.price.output} out per million tokens`,
+                                  )
+                              : tr("（价格表里没有它的价格）", " (no price for it in the price table)")}
+                            {tr("。通常需要几分钟，不保证证出；费用计入今日用量。", ". It usually takes a few minutes and may not find a proof; the cost counts toward today's usage.")}
+                          </span>
+                          <Button
+                            size="sm"
+                            onClick={() => void attemptLean({ useModel: true })}
+                            disabled={!!busy || !state.sessionId}
+                            loading={busy === "lean-attempt"}
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            {busy === "lean-attempt" ? tr("证明中…", "Proving…") : tr("用模型尝试（收费）", "Try with the model (costs)")}
+                          </Button>
                         </div>
                       )}
 

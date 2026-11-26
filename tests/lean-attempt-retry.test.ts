@@ -168,3 +168,53 @@ describe("the problem's other accepted statements", () => {
     expect(m.autoformalize).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the program first, the model only when asked", () => {
+  it("stops after the program's routes and offers the model, without a model proof call", async () => {
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(a.success).toBe(false);
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(a.model_offer).toBeDefined();
+    expect(a.failure_reason).toMatch(/会产生模型费用/);
+    expect(a.statement_accepted).toBe(true);
+    expect(a.limitations?.join("\n")).toMatch(/已尝试（不用模型）/);
+  });
+
+  it("does not offer anything when the program proves it", async () => {
+    m.hammerTheorem.mockResolvedValue({ tactic: "decide +kernel", attempts: [], durationMs: 5 });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(a.success).toBe(true);
+    expect(a.model_offer).toBeUndefined();
+  });
+
+  it("asked for the model: keeps the statement, skips the program's routes and runs the model", async () => {
+    const offered = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    for (const f of [m.autoformalize, m.hammerTheorem, m.tryTrivialProof, m.replayRecalled]) f.mockClear();
+    m.proveWholeTheorem.mockResolvedValue({ ok: true, verification: okVerify, source: "theorem gcd_two_powers : True := by trivial", tactics: "trivial", samples: 2, rounds: 1, candidates: [] });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: offered });
+    expect(m.autoformalize).toHaveBeenCalledTimes(1);
+    expect(m.autoformalize.mock.calls[0][0].reuse).toBeDefined();
+    expect(m.hammerTheorem).not.toHaveBeenCalled();
+    expect(m.tryTrivialProof).not.toHaveBeenCalled();
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.success).toBe(true);
+    expect(a.strategy).toBe("whole_proof");
+    expect(a.model_offer).toBeUndefined();
+  });
+
+  it("asked for the model after an earlier reuse: still the same statement", async () => {
+    const offered = { ...(await attemptLeanFormalization("p", { answer: "1", prover: "program" })), reused_statement: true };
+    m.autoformalize.mockClear();
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: offered });
+    expect(m.autoformalize.mock.calls[0][0].reuse).toBeDefined();
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.failure_reason).toMatch(/没有找到能通过 Lean 检查的证明/);
+    expect(a.model_offer).toBeUndefined();
+  });
+
+  it("without a mode both run in one call, as before", async () => {
+    const a = await attemptLeanFormalization("p", { answer: "1" });
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.model_offer).toBeUndefined();
+  });
+});

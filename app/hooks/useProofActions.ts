@@ -486,15 +486,16 @@ export function useProofActions(
 
   // ── Lean formalization (last solving step, started by hand) ─────
 
-  const attemptLean = useCallback(async () => {
+  const attemptLean = useCallback(async (opts?: { useModel?: boolean }) => {
     if (!state.sessionId) return;
-    lastActionRef.current = attemptLean;
+    const useModel = opts?.useModel === true;
+    lastActionRef.current = () => attemptLean({ useModel });
     dispatch({ type: "REQUEST", operation: "lean-attempt" });
     try {
       const res = await fetch("/api/lean-attempt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: state.sessionId }),
+        body: JSON.stringify({ session_id: state.sessionId, ...(useModel ? { use_model: true } : {}) }),
       });
       const data = await readJson<{ lean_proof_attempt: LeanProofAttempt }>(res);
       dispatch({ type: "LEAN_ATTEMPT_OK", leanProofAttempt: data.lean_proof_attempt });
