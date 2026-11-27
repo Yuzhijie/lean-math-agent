@@ -1,3 +1,4 @@
+import { freeModelsOnly, isFreeEndpoint } from "./free-models";
 import { z } from "zod";
 import { isOpenAiReasoningModel, loadConfig, LlmConfigError, type LlmConfig, type ModelEndpoint, type ModelRole, type ReasoningEffort } from "./config";
 import { buildCacheKey, getGlobalCache } from "./cache";
@@ -418,7 +419,10 @@ async function rawChatMessages(
   const deadline = Date.now() + Math.max(requestTimeout * 2.5, 150_000);
 
   // ── Build endpoint chain for the role ────────────────────────────
-  const endpoints: ModelEndpoint[] = config.roles[role] ?? config.roles.general;
+  const chain: ModelEndpoint[] = config.roles[role] ?? config.roles.general;
+  // A step promised to be free (lib/llm/free-models.ts) never falls back to a paid model.
+  const endpoints = freeModelsOnly() ? chain.filter((e) => isFreeEndpoint(e, config.prices)) : chain;
+  if (!endpoints.length) throw new LlmError("no free model is configured for this step");
   if (!endpoints.some((e) => e.apiKey)) {
     throw new LlmError("LLM_API_KEY is not set");
   }

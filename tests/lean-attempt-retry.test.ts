@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // "再试一次": a statement that passed the checks is proved again before anything is formalized
 // anew (once), and a new formalization is told what was wrong with the earlier one.
@@ -216,5 +216,49 @@ describe("the program first, the model only when asked", () => {
     const a = await attemptLeanFormalization("p", { answer: "1" });
     expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
     expect(a.model_offer).toBeUndefined();
+  });
+});
+
+describe("a local prover model runs without asking", () => {
+  const env = { ...process.env };
+  beforeEach(() => {
+    process.env.LLM_API_KEY = "k";
+    process.env.LLM_BASE_URL = "https://openrouter.ai/api/v1";
+    process.env.LLM_MODEL = "openai/gpt-5.6-luna";
+    process.env.LLM_PROVER_MODEL = "goedel-prover-v2-8b";
+    process.env.LLM_PROVER_BASE_URL = "http://localhost:11434/v1";
+    process.env.LLM_PROVER_API_KEY = "ollama";
+  });
+  afterEach(() => {
+    process.env = { ...env };
+  });
+
+  it("the program fails → the local model proves, inside a free-only scope, and no offer is made", async () => {
+    const { freeModelsOnly } = await import("@/lib/llm/free-models");
+    let freeInside: boolean | undefined;
+    m.proveWholeTheorem.mockImplementation(async () => {
+      freeInside = freeModelsOnly();
+      return { ok: true, verification: okVerify, source: "theorem gcd_two_powers : True := by trivial", tactics: "trivial", samples: 1, rounds: 1, candidates: [] };
+    });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(freeInside).toBe(true);
+    expect(a.success).toBe(true);
+    expect(a.model_offer).toBeUndefined();
+    expect(a.limitations?.join("\n")).toMatch(/改用本地模型 goedel-prover-v2-8b 写证明（无费用）/);
+  });
+
+  it("the local model fails too → an ordinary failure, still no paid offer", async () => {
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.success).toBe(false);
+    expect(a.model_offer).toBeUndefined();
+  });
+
+  it("a hosted prover model is still offered first", async () => {
+    process.env.LLM_PROVER_BASE_URL = "https://openrouter.ai/api/v1";
+    process.env.LLM_PROVER_MODEL = "google/gemini-3.1-pro-preview";
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(a.model_offer?.model).toBe("google/gemini-3.1-pro-preview");
   });
 });

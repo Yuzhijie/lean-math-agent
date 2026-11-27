@@ -266,3 +266,32 @@ describe("usage scope", () => {
     expect(estimateCost([{ model: "m", role: "general", promptTokens: 1, completionTokens: 1, totalTokens: 2, latencyMs: 0, timestamp: 0 }], {})).toBeUndefined();
   });
 });
+
+describe("a step promised to be free", () => {
+  it("does not fall back from a local prover that is down to the paid general model", async () => {
+    const { withFreeModelsOnly } = await import("@/lib/llm/free-models");
+    process.env.LLM_PROVER_MODEL = "local-prover";
+    process.env.LLM_PROVER_BASE_URL = "http://localhost:11434/v1";
+    process.env.LLM_PROVER_API_KEY = "ollama";
+    process.env.LLM_MAX_HTTP_RETRIES = "0";
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(String(url));
+      if (String(url).includes("localhost")) return new Response("down", { status: 503 });
+      return okResponse("paid answer");
+    }));
+    await expect(withFreeModelsOnly(() => chatText({ messages: MESSAGES, role: "prover" }))).rejects.toThrow();
+    expect(urls.every((u) => u.includes("localhost"))).toBe(true);
+    // outside the scope the same call falls back, as before
+    urls.length = 0;
+    expect(await chatText({ messages: MESSAGES, role: "prover" })).toBe("paid answer");
+    expect(urls.some((u) => u.includes("general.test"))).toBe(true);
+    delete process.env.LLM_MAX_HTTP_RETRIES;
+  });
+
+  it("refuses a role with no free model at all", async () => {
+    const { withFreeModelsOnly } = await import("@/lib/llm/free-models");
+    vi.stubGlobal("fetch", vi.fn(async () => okResponse("x")));
+    await expect(withFreeModelsOnly(() => chatText({ messages: MESSAGES, role: "general" }))).rejects.toThrow(/no free model/);
+  });
+});

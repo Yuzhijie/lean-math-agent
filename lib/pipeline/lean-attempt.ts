@@ -33,6 +33,7 @@ import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
 import { loadConfig } from "../llm/config";
+import { isFreeEndpoint, withFreeModelsOnly } from "../llm/free-models";
 
 /** The placeholder a solve returns when the Lean step was not run automatically. */
 export function manualLeanAttempt(): LeanProofAttempt {
@@ -82,6 +83,17 @@ function modelOffer(): NonNullable<LeanProofAttempt["model_offer"]> {
     return { model, ...(price ? { price } : {}) };
   } catch {
     return { model: "" };
+  }
+}
+
+/** The prover model, when calling it costs nothing (a local server, or priced 0 in LLM_PRICES). */
+export function freeProverModel(): string | undefined {
+  try {
+    const cfg = loadConfig();
+    const first = cfg.roles.prover[0];
+    return first && isFreeEndpoint(first, cfg.prices) ? first.model : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -756,7 +768,11 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
 
     // The Lean tab's first run stops here: everything that costs nothing has been tried, and the
     // model's proofs cost money — the user decides (the route's `use_model`).
-    if (ctx.prover === "program" && wholeProofEnabled()) {
+    // A prover model that costs nothing (a local one) needs no asking: it runs next, and only free
+    // models are called from here on — the chain's paid fallback is cut off.
+    const freeModel = ctx.prover === "program" ? freeProverModel() : undefined;
+    if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
+    if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
       const offer = modelOffer();
       return {
         attempted: true,
@@ -774,7 +790,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     // 2. The whole-proof prover loop, with the solution as sketch.
     if (wholeProofEnabled() && !costCapReached()) {
       const { preset } = budgetPreset(ctx.budget ?? process.env.PROOF_BUDGET ?? "low");
-      const whole = await proveWholeTheorem({
+      const whole = await (freeModel ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f())(() => proveWholeTheorem({
         sessionId,
         theoremName,
         theoremType,
@@ -789,7 +805,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
           .join("\n\n") || undefined,
         premises: proverContext.block || undefined,
         config: { ...preset.wholeProof, useMathlib },
-      });
+      }));
       if (whole.ok && whole.verification && whole.source) {
         if (whole.repairedFrom && whole.tactics) {
           void rememberRepair({
