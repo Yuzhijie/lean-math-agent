@@ -31,6 +31,7 @@ import { buildProverContext, rememberVerifiedProof } from "../prover/context";
 import { replayRecalled } from "../prover/replay";
 import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
+import { proveBySketch } from "../prover/sketch";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
 import { loadConfig } from "../llm/config";
 import { isFreeEndpoint, withFreeModelsOnly } from "../llm/free-models";
@@ -84,6 +85,11 @@ function modelOffer(): NonNullable<LeanProofAttempt["model_offer"]> {
   } catch {
     return { model: "" };
   }
+}
+
+/** The Lean tab cuts a proof into small steps before the local prover is asked (LEAN_DECOMPOSE=off: straight to whole proofs). */
+export function decomposeEnabled(): boolean {
+  return !/^(off|false|0)$/i.test(process.env.LEAN_DECOMPOSE ?? "");
 }
 
 /** The prover model, when calling it costs nothing (a local server, or priced 0 in LLM_PRICES). */
@@ -785,6 +791,54 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         limitations: [...notes, lt(`已尝试（不用模型）：${tried.join("；")}`, `Tried (no model): ${tried.join("; ")}`), ...limitations],
         model_offer: offer,
       };
+    }
+
+    // Small steps first (the owner, 2026-11-28: "程序证明失败，先把证明小步拆解，再提交给本地模型"): a whole
+    // proof is more than the local prover writes in one go (two sessions ended with 0 complete proofs),
+    // one step of it often is not. The chat model writes the decomposition — a skeleton of `have`
+    // steps along the solution; a small cost, said in the notes —, each step goes to the hammer, the
+    // program's provers and then the local prover, which alone is called for a step (free models only).
+    if (freeModel && decomposeEnabled() && wholeProofEnabled() && !costCapReached() && process.env.LEAN_SERVER_MODE !== "spawn") {
+      const num = (name: string, d: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : d; };
+      try {
+        const sk = await proveBySketch({
+          sessionId,
+          theoremName,
+          theoremType,
+          expectedSignature,
+          problemText,
+          sketchHint: sketchOf(ctx.solution),
+          premises: proverContext.block || undefined,
+          config: {
+            samples: 2,
+            repairs: 1,
+            maxHoles: 10,
+            maxLlmHoles: 6,
+            holeBudgetMs: num("LEAN_DECOMPOSE_STEP_MS", 180_000),
+            timeBudgetMs: num("LEAN_DECOMPOSE_BUDGET_MS", 900_000),
+            useMathlib,
+            holeProver: true,
+            holeSearch: false,
+            freeHoleProver: true,
+          },
+        });
+        const how = lt(
+          `程序 ${sk.holesSolved - sk.holesByProver} 步、本地模型 ${sk.holesByProver} 步`,
+          `${sk.holesSolved - sk.holesByProver} by the program, ${sk.holesByProver} by the local model`,
+        );
+        if (sk.ok && sk.verification && sk.source) {
+          notes.push(lt(`证明先被拆成 ${sk.holes} 个小步（拆解由通用模型完成，有少量费用），各步分别证明：${how}`, `The proof was first cut into ${sk.holes} small steps (the decomposition by the general model, at a small cost), each proved on its own: ${how}`));
+          return done(sk.verification, sk.source, { strategy: "sketch", attempts: sk.sketches, holes: sk.holes, holes_solved: sk.holesSolved }, sk.tactics);
+        }
+        tried.push(
+          sk.sketches
+            ? lt(`把证明拆成小步（${sk.sketches} 种拆法，共 ${sk.holes} 步，证出 ${sk.holesSolved} 步：${how}）`, `the proof cut into small steps (${sk.sketches} decomposition(s), ${sk.holes} steps, ${sk.holesSolved} proved: ${how})`)
+            : lt("把证明拆成小步（没有得到 Lean 接受的拆法）", "the proof cut into small steps (no decomposition Lean accepts)"),
+        );
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        tried.push(lt("把证明拆成小步（这一步出错，已跳过）", "the proof cut into small steps (the step failed and was skipped)"));
+      }
     }
 
     // 2. The whole-proof prover loop, with the solution as sketch.

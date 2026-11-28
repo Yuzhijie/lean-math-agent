@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   rememberVerifiedProof: vi.fn(),
   replayRecalled: vi.fn(),
   rememberRepair: vi.fn(),
+  proveBySketch: vi.fn(),
 }));
 
 vi.mock("@/lib/llm/autoformalize", () => ({ autoformalize: m.autoformalize }));
@@ -22,6 +23,7 @@ vi.mock("@/lib/lean/sandbox", () => ({ verifyLeanSource: m.verifyLeanSource, che
 vi.mock("@/lib/lean/trivial-proof", () => ({ tryTrivialProof: m.tryTrivialProof }));
 vi.mock("@/lib/prover/whole-proof", () => ({ proveWholeTheorem: m.proveWholeTheorem, wholeProofEnabled: () => true }));
 vi.mock("@/lib/prover/context", () => ({ buildProverContext: m.buildProverContext, rememberVerifiedProof: m.rememberVerifiedProof }));
+vi.mock("@/lib/prover/sketch", () => ({ proveBySketch: m.proveBySketch }));
 vi.mock("@/lib/prover/replay", () => ({ replayRecalled: m.replayRecalled }));
 vi.mock("@/lib/lean/proof-memory", () => ({ rememberRepair: m.rememberRepair }));
 
@@ -46,6 +48,7 @@ const FAILED_BEFORE = {
 
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
+  m.proveBySketch.mockResolvedValue({ ok: false, unavailable: false, sketches: 0, holes: 0, holesSolved: 0, holesByProver: 0, holesByProgram: 0, llmCalls: 0, log: "", durationMs: 1 });
   m.autoformalize.mockResolvedValue(GCD);
   m.checkLeanAvailable.mockResolvedValue({ ok: true });
   m.hammerTheorem.mockResolvedValue(undefined);
@@ -260,5 +263,62 @@ describe("a local prover model runs without asking", () => {
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
     expect(m.proveWholeTheorem).not.toHaveBeenCalled();
     expect(a.model_offer?.model).toBe("google/gemini-3.1-pro-preview");
+  });
+});
+
+describe("small steps before the local model", () => {
+  const env = { ...process.env };
+  beforeEach(() => {
+    process.env.LLM_API_KEY = "k";
+    process.env.LLM_BASE_URL = "https://openrouter.ai/api/v1";
+    process.env.LLM_MODEL = "openai/gpt-5.6-luna";
+    process.env.LLM_PROVER_MODEL = "goedel-prover-v2-8b";
+    process.env.LLM_PROVER_BASE_URL = "http://localhost:11434/v1";
+    process.env.LLM_PROVER_API_KEY = "ollama";
+    delete process.env.LEAN_DECOMPOSE;
+    delete process.env.LEAN_SERVER_MODE;
+  });
+  afterEach(() => {
+    process.env = { ...env };
+  });
+  const sketchOk = { ok: true, unavailable: false, sketches: 1, holes: 4, holesSolved: 4, holesByProver: 1, holesByProgram: 2, llmCalls: 3, log: "", durationMs: 5, source: "theorem gcd_two_powers : True := by\n  have h : True := trivial\n  exact h", tactics: "have h : True := trivial\nexact h", verification: okVerify };
+
+  it("the program fails → the proof is cut into steps, each step for the program and the free local model only", async () => {
+    m.proveBySketch.mockResolvedValue(sketchOk);
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program", solution: { summary: "先化简再配方", steps: [{ title: "化简", content: "…" }] } as never });
+    expect(m.proveBySketch).toHaveBeenCalledTimes(1);
+    const arg = m.proveBySketch.mock.calls[0][0];
+    expect(arg.config).toMatchObject({ holeProver: true, holeSearch: false, freeHoleProver: true });
+    expect(arg.sketchHint).toContain("先化简再配方");
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(a.success).toBe(true);
+    expect(a.strategy).toBe("sketch");
+    expect(a.holes).toBe(4);
+    expect(a.limitations?.join("\n")).toMatch(/拆成 4 个小步.*程序 3 步、本地模型 1 步/);
+  });
+
+  it("the steps are not all proved → said in the tried list, then whole proofs by the local model as before", async () => {
+    m.proveBySketch.mockResolvedValue({ ...sketchOk, ok: false, holesSolved: 2, holesByProver: 0, source: undefined, verification: undefined });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.success).toBe(false);
+    expect(a.limitations?.join("\n")).toMatch(/把证明拆成小步（1 种拆法，共 4 步，证出 2 步/);
+  });
+
+  it("a decomposition that throws does not end the attempt", async () => {
+    m.proveBySketch.mockRejectedValue(new Error("boom"));
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.limitations?.join("\n")).toMatch(/这一步出错，已跳过/);
+  });
+
+  it("is not run when switched off, for a paid prover, or in a run that does both in one call", async () => {
+    process.env.LEAN_DECOMPOSE = "off";
+    await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    delete process.env.LEAN_DECOMPOSE;
+    await attemptLeanFormalization("p", { answer: "1" });
+    process.env.LLM_PROVER_BASE_URL = "https://openrouter.ai/api/v1";
+    await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveBySketch).not.toHaveBeenCalled();
   });
 });

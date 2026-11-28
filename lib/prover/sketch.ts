@@ -24,6 +24,7 @@
  * reopened for whatever remains.
  */
 import { chatProverRole } from "../llm/config";
+import { withFreeModelsOnly } from "../llm/free-models";
 import { goalToStatement } from "../lean/goal-statement";
 import { assembleLeanSource } from "../lean/assemble";
 import { hammer } from "../lean/hammer";
@@ -64,6 +65,10 @@ export interface SketchConfig {
    * (SKETCH_HOLE_PROVER: "auto" = when a dedicated prover is configured (LLM_PROVER_MODEL), "on", "off").
    */
   holeProver: boolean;
+  /** After the prover, a goal-level search by the chat model on a hole it left open (default true). Off: the hole stays open — the Lean tab's free decomposition, where only the local prover may be called for a step. */
+  holeSearch: boolean;
+  /** The hole prover's calls go to free models only (lib/llm/free-models.ts): a local prover that is down does not fall back to a paid model. */
+  freeHoleProver: boolean;
   /** Holes the hammer leaves open go to the program's provers first (SKETCH_PROGRAM_HOLES, default true). */
   programHoles: boolean;
   /** Per-hole budget for the program's provers (SKETCH_PROGRAM_HOLE_BUDGET_MS, default 120 s). */
@@ -89,6 +94,8 @@ export function loadSketchConfig(overrides: Partial<SketchConfig> = {}): SketchC
     holeProver:
       overrides.holeProver ??
       (process.env.SKETCH_HOLE_PROVER === "on" ? true : process.env.SKETCH_HOLE_PROVER === "off" ? false : !!(process.env.LLM_PROVER_MODEL || process.env.LLM_PROVER_MODELS)),
+    holeSearch: overrides.holeSearch ?? true,
+    freeHoleProver: overrides.freeHoleProver ?? false,
     programHoles: overrides.programHoles ?? process.env.SKETCH_PROGRAM_HOLES !== "false",
     programHoleBudgetMs: overrides.programHoleBudgetMs ?? num("SKETCH_PROGRAM_HOLE_BUDGET_MS", 120_000),
     useMathlib: overrides.useMathlib ?? true,
@@ -388,7 +395,8 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
             const statement = await holeLemma(i);
             if (statement) {
               progress({ stage: "hole", detail: lt(`证明模型处理子目标 ${i + 1}/${holes.length}: ${lastLine(hole.goal)}`, `Prover on subgoal ${i + 1}/${holes.length}: ${lastLine(hole.goal)}`) });
-              const pr = await proveWholeTheorem({
+              const scoped = cfg.freeHoleProver ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f();
+              const pr = await scoped(() => proveWholeTheorem({
                 sessionId: args.sessionId,
                 theoremName: `${args.theoremName}_hole${i + 1}`,
                 theoremType: statement,
@@ -396,7 +404,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
                 opens: args.opens,
                 config: { samples: cfg.samples, rounds: 1, timeBudgetMs: budget, useMathlib: cfg.useMathlib, suggest: false, strictBudget: true },
                 verify: (sid, src, o) => session.verify(sid, src, o),
-              });
+              }));
               llmCalls += pr.samples;
               if (pr.ok && pr.tactics) {
                 scripts[i] = pr.tactics.split("\n");
@@ -407,6 +415,11 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
               }
               log.push(`  hole ${i + 1}: prover did not close it${pr.candidates.length ? ` (${pr.candidates[0].summary.slice(0, 80)})` : ""}`);
             }
+          }
+          if (!cfg.holeSearch) {
+            failed = true;
+            log.push(`  hole ${i + 1} unsolved: ${lastLine(hole.goal)}`);
+            break;
           }
           const rest = Math.min(cfg.holeBudgetMs, Math.floor(timeLeft() / (open.length - k)));
           if (rest < expectedLatencyMs("prover") * 0.8) {

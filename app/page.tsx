@@ -1267,8 +1267,8 @@ export default function Home() {
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/20 bg-primary/5 px-4 py-3">
                           <p className="text-sm text-muted-foreground">
                             {tr(
-                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。先由程序自己证明；程序证不出时改用本地模型（无费用）；没有本地模型时会先询问是否用收费模型。",
-                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes. The program tries first; if it cannot prove it, the local model tries next (no cost); without a local model you are asked before a paid model is used.",
+                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。先由程序自己证明；程序证不出时先把证明拆成小步，每一步交给程序和本地模型（本地模型无费用，拆解本身由通用模型完成，有少量费用）；没有本地模型时会先询问是否用收费模型。",
+                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes. The program tries first; if it cannot prove it, the proof is cut into small steps, each given to the program and the local model (the local model costs nothing; the decomposition itself is written by the general model at a small cost); without a local model you are asked before a paid model is used.",
                             )}
                           </p>
                           <Button
