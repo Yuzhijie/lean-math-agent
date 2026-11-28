@@ -54,3 +54,26 @@ describe("the stage table", () => {
     expect(plan.indexOf("order")).toBeLessThan(plan.indexOf("induction"));
   });
 });
+
+describe("n² ∣ 2ⁿ + 1 (IMO 1990/3)", () => {
+  it("reads the session's statement and the other ways of putting it", () => {
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : n ^ 2 ∣ 2 ^ n + 1 ↔ n = 1 ∨ n = 3")).toEqual({ family: "sq_two_pow_add_one", base: 2, kind: "iff" });
+    expect(selfDivisorShape(": ∀ n : ℕ, 0 < n → (n ^ 2 ∣ 2 ^ n + 1 ↔ n = 1 ∨ n = 3)")?.kind).toBe("iff");
+    expect(selfDivisorShape(": {n : ℕ | 0 < n ∧ n ^ 2 ∣ 2 ^ n + 1} = {1, 3}")?.kind).toBe("set");
+    expect(selfDivisorShape(": ∀ n : ℕ, 1 ≤ n → n ^ 2 ∣ 2 ^ n + 1 → n = 3 ∨ n = 1")?.kind).toBe("eq");
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : (n = 1 ∨ n = 3) ↔ n ^ 2 ∣ 2 ^ n + 1")?.kind).toBe("iff_rev");
+  });
+  it("leaves a wrong list of values and other exponents", () => {
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : n ^ 2 ∣ 2 ^ n + 1 ↔ n = 1")).toBeUndefined();
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : n ^ 2 ∣ 2 ^ n + 1 ↔ n = 1 ∨ n = 9")).toBeUndefined();
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : n ^ 3 ∣ 2 ^ n + 1 ↔ n = 1 ∨ n = 3")).toBeUndefined();
+    expect(selfDivisorShape("(n : ℕ) (hn : 0 < n) : n ^ 2 ∣ 3 ^ n + 1 ↔ n = 1 ∨ n = 3")).toBeUndefined();
+  });
+  it("writes the order argument and the lifting of the exponent, without a shortcut", () => {
+    const [s] = selfDivisorScripts("(n : ℕ) (hn : 0 < n) : n ^ 2 ∣ 2 ^ n + 1 ↔ n = 1 ∨ n = 3");
+    expect(s).toContain("padicValNat.pow_add_pow");
+    expect(s).toContain("Nat.coprime_of_lt_minFac");
+    expect(s).toContain("self_dvd_key_ _ (by omega) hdvd_");
+    expect(s).not.toMatch(/sorry|native_decide|push_neg/);
+  });
+});
