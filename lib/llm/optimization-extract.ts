@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chatJson } from "./client";
+import { chatJson, CostCapError, LlmError } from "./client";
 import type { OptimizationStructure } from "../compute/optimization-solver";
 
 // ── Schema ──────────────────────────────────────────────────────────
@@ -18,7 +18,8 @@ export const optimizationStructureSchema = z.object({
   objective_description: z.string().min(1),
   target_sum: z.number(),
   target_description: z.string().min(1),
-  categories: z.array(categorySchema).min(1),
+  // empty = the problem is not of this kind (the prompt asks for that); the callers then solve it as a computation
+  categories: z.array(categorySchema),
   key_insight: z.string().min(1),
 });
 
@@ -38,6 +39,11 @@ const OPTIMIZATION_EXTRACT_SYSTEM = `你是一位数学建模专家，擅长将�
 - 每个类别的 count_variable 必须与 objective_coefficients 中的键一致
 - objective_coefficients 是每个变量的系数（如 "3m+4n" → {m: 3, n: 4}）
 - target_sum 是题目中给出的总和约束
+
+## 适用范围
+这个模型只描述一类问题：若干个互不相同的正偶数 / 正奇数 / 正整数，总和固定，求个数的线性组合的最大值或最小值。
+如果题目不是这一类（例如"求满足某个整除、同余或其他条件的最小正整数"、函数或几何的最值、集合族的极值），不要硬套：
+"categories" 返回空数组 []，"objective_coefficients" 返回 {}，"target_sum" 返回 0，其余字段照常填写（"key_insight" 写明为什么不适用）。
 
 ## 输出要求
 返回 JSON：
@@ -75,4 +81,32 @@ export async function extractOptimizationStructure(
     schemaName: "optimizationStructure",
     temperature: 0,
   });
+}
+
+/**
+ * Does the structure describe a problem the deterministic search solves? It only knows one kind:
+ * counts of distinct positive even / odd / plain integers with a fixed sum. Anything else — the
+ * model says so with no categories, or forces a structure whose counts have no coefficient —
+ * does not fit.
+ */
+export function optimizationStructureFits(s: OptimizationStructure): boolean {
+  if (!s.categories.length || !(s.target_sum > 0)) return false;
+  return s.categories.every((c) => Number.isFinite(s.objective_coefficients[c.count_variable]));
+}
+
+/**
+ * The structure, or undefined when the problem has none of this kind (also when the model's reply
+ * was not a structure at all: "Invalid LLM JSON for optimizationStructure … categories: Too small"
+ * ended a solve of "the smallest n with n ∣ 2ⁿ + 1 and two distinct prime factors" — a "smallest"
+ * problem the classifier calls optimization and this search has no model for). The caller then
+ * solves the problem as a computation. Cost cap, cancellation and configuration errors pass through.
+ */
+export async function tryExtractOptimizationStructure(problemText: string): Promise<OptimizationStructure | undefined> {
+  try {
+    const s = await extractOptimizationStructure(problemText);
+    return optimizationStructureFits(s) ? s : undefined;
+  } catch (e) {
+    if (e instanceof LlmError && !(e instanceof CostCapError) && /^Invalid LLM JSON/.test(e.message)) return undefined;
+    throw e;
+  }
 }

@@ -11,7 +11,7 @@ import { solveComputational } from "@/lib/compute/solver";
 import { solveOptimization } from "@/lib/compute/optimization-solver";
 import { reconcileWithSolution } from "@/lib/compute/reconcile";
 import { solveFindAll } from "@/lib/compute/find-all-solver";
-import { extractOptimizationStructure } from "@/lib/llm/optimization-extract";
+import { tryExtractOptimizationStructure } from "@/lib/llm/optimization-extract";
 import { generateNLSolution } from "@/lib/llm/nl-solution";
 import { runTheoremPipeline, type TheoremPipelineOptions } from "@/lib/pipeline/theorem-pipeline";
 import { answerCandidates, attemptLeanFormalization, manualLeanAttempt, shouldAutoAttemptLean } from "@/lib/pipeline/lean-attempt";
@@ -357,7 +357,12 @@ async function handleOptimization(
   updateSession(session.id, { pipeline_stage: "extracting" });
   emit({ stage: "extracting", type: "progress", detail: lt("提取优化问题结构...", "Extracting the optimization problem structure...") });
 
-  const structure = await extractOptimizationStructure(session.problem_text);
+  const structure = await tryExtractOptimizationStructure(session.problem_text);
+  if (!structure) {
+    // not the kind of problem the deterministic search has a model for: solved as a computation
+    emit({ stage: "extracting", type: "progress", detail: lt("这道题不是程序的优化搜索能处理的结构，改按计算题求解", "The problem is not of the kind the optimization search handles; solving it as a computation") });
+    return handleComputational(session, opts, emit);
+  }
   emit({
     stage: "extracting",
     type: "progress",
