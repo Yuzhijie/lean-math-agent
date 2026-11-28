@@ -216,6 +216,9 @@
     {"id":"order-selfdvd-set","name":"sd2","type":": {n : ℕ | 0 < n ∧ n ∣ 2 ^ (n - 1) + 1} = {1}","expect":"order","for":"order/selfdvd","about":"同一题写成集合","source":"probe"},
     {"id":"order-selfdvd-not10","name":"sd3","type":": ∀ n : ℕ, 1 < n → ¬ n ∣ 10 ^ (n - 1) + 1","expect":"order","for":"order/selfdvd","about":"底数 10、写成否定","source":"probe"},
     {"id":"order-selfdvd-two","name":"sd4","type":": ∀ n : ℕ, 0 < n → (n ∣ 2 ^ n - 1 ↔ n = 1)","expect":"order","for":"order/selfdvd","about":"n ∣ 2^n − 1 只有 n = 1（最小素因子）","source":"probe"},
-    {"id":"order-selfdvd-wrong3","name":"sd5","type":": ∀ n : ℕ, 0 < n → (n ∣ 3 ^ (n - 1) + 1 ↔ n = 1)","expect":"none","for":"order/selfdvd","about":"奇数底数 3：n = 2 也成立，不得证出","source":"probe"}
+    {"id":"order-selfdvd-wrong3","name":"sd5","type":": ∀ n : ℕ, 0 < n → (n ∣ 3 ^ (n - 1) + 1 ↔ n = 1)","expect":"none","for":"order/selfdvd","about":"奇数底数 3：n = 2 也成立，不得证出","source":"probe"},
+    {"id":"s-optimize-parity-mixed7","name":"max_pairwise_even_intersection_family_on_seven","type":": IsGreatest {t : ℕ | ∃ F : Finset (Finset (Fin 7)), (∀ A ∈ F, ∀ B ∈ F, A ≠ B → Even ((A ∩ B).card)) ∧ t = F.card} 9","expect":"optimize","for":"optimize/parity","about":"7 元集的子集族，任意两个不同成员的交为偶数：最多 9 个（𝔽₂ 线性代数）","source":"session"},
+    {"id":"optimize-parity-eventown7","name":"pe2","type":": IsGreatest {t : ℕ | ∃ F : Finset (Finset (Fin 7)), (∀ A ∈ F, Even A.card) ∧ (∀ A ∈ F, ∀ B ∈ F, A ≠ B → Even ((A ∩ B).card)) ∧ t = F.card} 8","expect":"optimize","for":"optimize/parity","about":"Eventown，7 个点：最多 8 个（着色法做不到）","source":"probe"},
+    {"id":"optimize-parity-wrong8","name":"pe3","type":": IsGreatest {t : ℕ | ∃ F : Finset (Finset (Fin 7)), (∀ A ∈ F, ∀ B ∈ F, A ≠ B → Even ((A ∩ B).card)) ∧ t = F.card} 8","expect":"none","for":"optimize/parity","about":"同一题写成 8：有 9 个成员的族，不得证出","source":"probe"}
   ]
 }

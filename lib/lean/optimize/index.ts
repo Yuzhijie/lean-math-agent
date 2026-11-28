@@ -20,6 +20,7 @@ import { colourFamily, familyEvalCommand, familyScript, maxFamily, parseFamily, 
 import type { ProofSession } from "../proof-state";
 import { ekrScript, ekrShape, groundEvalCommand, readGround } from "./ekr";
 import { oddtownProof, oddtownShape } from "./oddtown";
+import { parityScript, parityShape } from "./parity";
 import { F_TACTICS, findMoves, invariantFault, parityBounds, processEvalCommand, processScript, processShape, readProcessData, type ProcessShape } from "./process";
 import { vennOptimize } from "./venn";
 
@@ -95,8 +96,13 @@ async function familyProof(session: ProofSession, fam: NonNullable<ReturnType<ty
     return { reason: `a family of ${best.length} members fits: ${text}`, counterexample: `${best.length} > ${fam.M}: ${text}` };
   }
   if (best.length < fam.M) return { reason: `the largest family found has ${best.length} members, not ${fam.M}` };
+  // pairwise even intersections: the bound is linear algebra over 𝔽₂ (parity.ts), whatever the ground set's size
+  const parity = parityShape(g);
+  const byParity = parity && parity.bound <= fam.M ? { tactics: parityScript(fam, g, parity, best), reason: "" } : undefined;
+  // from 7 points on the colouring search runs to its time limit before it gives up (Eventown on 7 points has none)
+  if (byParity && g.sets.length >= 128) return byParity;
   const colours = colourFamily(g, fam.M);
-  if (!colours) return { reason: `no colouring of the subsets with ${fam.M} colours (the bound needs another argument)` };
+  if (!colours) return byParity ?? { reason: `no colouring of the subsets with ${fam.M} colours (the bound needs another argument)` };
   return { tactics: familyScript(fam, g, best, colours), reason: "" };
 }
 
