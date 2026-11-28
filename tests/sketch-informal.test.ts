@@ -118,3 +118,52 @@ describe("sketch-and-fill: informal proof first, holes to the prover", () => {
     expect(openMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the proof in pieces for the program only: rounds that cut finer", () => {
+  const cfg = { samples: 1, repairs: 0, holeProver: false, holeSearch: false, useMathlib: false, holeBudgetMs: 60_000, timeBudgetMs: 300_000 };
+
+  it("a step the program leaves open ends the skeleton without a model call, and the result names the step", async () => {
+    const r = await proveBySketch({ sessionId: "s", theoremName: "t", theoremType: TYPE, sketchHint: "AM-GM", config: { ...cfg, refine: 0 } });
+    expect(wholeMock).not.toHaveBeenCalled();
+    expect(sampleMock).toHaveBeenCalledTimes(1);
+    expect(openMock).toHaveBeenCalledTimes(1); // not reopened: nothing else may be asked for the step
+    expect(r.ok).toBe(false);
+    expect(r.best).toMatchObject({ steps: 2, open: ["⊢ 2 * (a * b) ≤ a ^ 2 + b ^ 2"] });
+    expect(r.log).toContain("1 of 2 step(s) left unproved");
+  });
+
+  it("asks for a finer skeleton, naming what was proved and what was not; a step tried before is not tried again", async () => {
+    // the second skeleton is written differently but leaves the same step open
+    sampleMock.mockResolvedValueOnce([SKETCH]).mockResolvedValueOnce([SKETCH.replace("  sorry\n```", "  sorry -- as before\n```")]).mockResolvedValue([SKETCH]);
+    const r = await proveBySketch({ sessionId: "s", theoremName: "t", theoremType: TYPE, sketchHint: "AM-GM", config: { ...cfg, refine: 2 } });
+    expect(sampleMock).toHaveBeenCalledTimes(3); // the first skeleton and two finer rounds
+    const second = sampleMock.mock.calls[1][0].messages[1].content as string;
+    expect(second).toContain("⊢ 2 * (a * b) ≤ a ^ 2 + b ^ 2");
+    expect(second).toMatch(/smaller/);
+    expect(programMock).toHaveBeenCalledTimes(1); // the same lemma came back: its result is remembered
+    expect(wholeMock).not.toHaveBeenCalled();
+    expect(r.ok).toBe(false);
+    expect(r.sketches).toBe(2); // the third reply repeated a skeleton: not tried again
+    expect(openMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a finer round whose steps the program proves completes the proof", async () => {
+    let calls = 0;
+    programMock.mockImplementation(async () => (++calls === 1 ? undefined : { tactics: "nlinarith [sq_nonneg (a - b)]", prover: "auto", tried: [] }));
+    // the finer skeleton states the step differently, so it is a new lemma for the program
+    const finer = SKETCH.replace("2 * (a * b) ≤ a ^ 2 + b ^ 2", "0 ≤ a ^ 2 + b ^ 2 - 2 * (a * b)");
+    sampleMock.mockResolvedValueOnce([SKETCH]).mockResolvedValueOnce([finer]);
+    const s2 = { ...(await openMock()) } as { holes: { goal: string; column: number; endColumn: number }[]; body: string };
+    s2.holes = s2.holes.map((h, i) => (i === 0 ? { ...h, goal: h.goal.replace("⊢ 2 * (a * b) ≤ a ^ 2 + b ^ 2", "⊢ 0 ≤ a ^ 2 + b ^ 2 - 2 * (a * b)") } : h));
+    s2.body = BODY.replace("2 * (a * b) ≤ a ^ 2 + b ^ 2", "0 ≤ a ^ 2 + b ^ 2 - 2 * (a * b)");
+    const col = s2.body.split("\n")[1].indexOf("sorry");
+    s2.holes = s2.holes.map((h, i) => (i === 0 ? { ...h, column: col, endColumn: col + 5 } : h));
+    openMock.mockClear();
+    openMock.mockResolvedValueOnce(await openMock.getMockImplementation()?.()).mockResolvedValueOnce(s2);
+    const r = await proveBySketch({ sessionId: "s", theoremName: "t", theoremType: TYPE, sketchHint: "AM-GM", config: { ...cfg, refine: 2 } });
+    expect(programMock).toHaveBeenCalledTimes(2);
+    expect(r.log).toContain("refining: 1 of 2 step(s)");
+    expect(r).toMatchObject({ ok: true, holesByProgram: 1, holesByProver: 0 });
+    expect(wholeMock).not.toHaveBeenCalled();
+  });
+});

@@ -65,6 +65,12 @@ export interface SketchConfig {
    * (SKETCH_HOLE_PROVER: "auto" = when a dedicated prover is configured (LLM_PROVER_MODEL), "on", "off").
    */
   holeProver: boolean;
+  /**
+   * Rounds of refinement (default 0): a skeleton Lean accepted whose steps were not all proved goes back
+   * to the writer with what was proved and what was not, to be written again with every unproved step
+   * cut into smaller ones. The proofs of steps already found are kept (by the step's statement).
+   */
+  refine: number;
   /** After the prover, a goal-level search by the chat model on a hole it left open (default true). Off: the hole stays open — the Lean tab's free decomposition, where only the local prover may be called for a step. */
   holeSearch: boolean;
   /** The hole prover's calls go to free models only (lib/llm/free-models.ts): a local prover that is down does not fall back to a paid model. */
@@ -94,6 +100,7 @@ export function loadSketchConfig(overrides: Partial<SketchConfig> = {}): SketchC
     holeProver:
       overrides.holeProver ??
       (process.env.SKETCH_HOLE_PROVER === "on" ? true : process.env.SKETCH_HOLE_PROVER === "off" ? false : !!(process.env.LLM_PROVER_MODEL || process.env.LLM_PROVER_MODELS)),
+    refine: overrides.refine ?? 0,
     holeSearch: overrides.holeSearch ?? true,
     freeHoleProver: overrides.freeHoleProver ?? false,
     programHoles: overrides.programHoles ?? process.env.SKETCH_PROGRAM_HOLES !== "false",
@@ -129,6 +136,8 @@ export interface SketchResult {
   llmCalls: number;
   /** The informal proof the sketches followed, when one was written. */
   informalProof?: string;
+  /** The skeleton that got furthest: how many steps it had and the ones nothing proved (their goals' last lines). */
+  best?: { steps: number; open: string[] };
   log: string;
   durationMs: number;
 }
@@ -173,6 +182,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
     holesByProgram,
     llmCalls,
     ...(informalProof ? { informalProof } : {}),
+    ...(best ? { best: { steps: best.steps, open: best.open } } : {}),
     log: log.join("\n"),
     durationMs: Date.now() - started,
     ...partial,
@@ -180,6 +190,12 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
 
   let previousErrors: string | undefined;
   const seen = new Set<string>();
+  // a step the program has proved (or failed on) under one skeleton is not tried again under the next
+  const programTried = new Map<string, { tactics: string; prover: string } | null>();
+  let best: { tactics: string; steps: number; closed: string[]; open: string[] } | undefined;
+  let refine: string | undefined;
+  let repairsUsed = 0;
+  let refinesUsed = 0;
 
   // Informal proof first (unless the caller gave one, e.g. the pipeline's natural-language solution).
   if (cfg.informalFirst && !args.sketchHint && !costCapReached()) {
@@ -206,7 +222,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
     }
   }
 
-  for (let round = 0; round <= cfg.repairs; round++) {
+  for (let round = 0; round <= cfg.repairs + cfg.refine; round++) {
     if (timeLeft() < expectedLatencyMs("prover") * 0.8) {
       log.push(`round ${round}: not enough time left for another sketch round`);
       break;
@@ -231,6 +247,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
               sketchHint: args.sketchHint,
               informalProof,
               previousErrors,
+              refine,
               premises: args.premises,
             }),
           },
@@ -346,7 +363,9 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
               const budget = Math.min(cfg.programHoleBudgetMs, Math.floor(timeLeft() / (todo.length - k)));
               if (budget < 10_000) break;
               progress({ stage: "hole", detail: lt(`程序证明器处理子目标 ${i + 1}/${holes.length}: ${lastLine(holes[i].goal)}`, `Program provers on subgoal ${i + 1}/${holes.length}: ${lastLine(holes[i].goal)}`) });
-              const r = await programHoleProof({ sessionId: args.sessionId, theoremName: `${args.theoremName}_hole${i + 1}`, statement, useMathlib: cfg.useMathlib, budgetMs: budget, opens: args.opens });
+              const known = programTried.get(statement);
+              const r = known !== undefined ? known : await programHoleProof({ sessionId: args.sessionId, theoremName: `${args.theoremName}_hole${i + 1}`, statement, useMathlib: cfg.useMathlib, budgetMs: budget, opens: args.opens });
+              programTried.set(statement, r ? { tactics: r.tactics, prover: r.prover } : null);
               if (r) {
                 scripts[i] = r.tactics.split("\n");
                 holesSolved++;
@@ -356,7 +375,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
               } else log.push(`  hole ${i + 1}: the program's provers did not close it`);
             }
             open = open.filter((i) => !scripts[i]);
-            if (open.length) {
+            if (open.length && (cfg.holeProver || cfg.holeSearch)) {
               // the model's turn on what is left: the same sketch, the same holes in the same order
               try {
                 session = await ProofSession.open(source);
@@ -372,6 +391,16 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
               holes = session.holes;
             }
           }
+        }
+        // The skeleton that got furthest is what a refinement round starts from.
+        if (open.length && (!best || open.length / holes.length < best.open.length / best.steps)) {
+          const line = (i: number) => lastLine(holes[i].goal);
+          best = { tactics, steps: holes.length, closed: holes.map((_, i) => i).filter((i) => scripts[i]).map(line), open: open.map(line) };
+        }
+        if (open.length && !cfg.holeProver && !cfg.holeSearch) {
+          // nothing else may be asked for a step: this skeleton is as far as the program gets
+          log.push(`  ${open.length} of ${holes.length} step(s) left unproved`);
+          continue;
         }
         if (open.length > cfg.maxLlmHoles) {
           log.push(`  skipped: ${open.length} holes need search (limit ${cfg.maxLlmHoles})`);
@@ -481,11 +510,33 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
         session.close();
       }
     }
-    if (firstError && blocks.length > 0) previousErrors = firstError;
-    else if (!firstError) break; // sketches elaborated but holes could not be closed — repairs will not help
+    if (firstError && blocks.length > 0) {
+      if (repairsUsed++ >= cfg.repairs) break;
+      previousErrors = firstError;
+    } else if (!firstError) {
+      // skeletons elaborated but their steps were not all proved: a repair of the syntax will not help —
+      // a finer skeleton may (cfg.refine rounds)
+      if (!best || refinesUsed++ >= cfg.refine) break;
+      previousErrors = undefined;
+      refine = refineMessage(best);
+      log.push(`refining: ${best.open.length} of ${best.steps} step(s) to be cut smaller`);
+    }
   }
   progress({ stage: "fail", detail: lt("骨架分解未能完成证明", "Sketch decomposition did not complete the proof") });
   return done({});
+}
+
+/** What the skeleton's writer is told before a refinement round. */
+export function refineMessage(best: { tactics: string; closed: string[]; open: string[] }): string {
+  return [
+    "Lean accepted the skeleton below, and every `sorry` step was then given to automation and to provers a program runs — no model writes the proof of a step.",
+    "```lean",
+    best.tactics,
+    "```",
+    best.closed.length ? `Steps that were proved (keep them as they are):\n${best.closed.map((g) => `- ${g}`).join("\n")}` : "No step was proved.",
+    `Steps that were NOT proved:\n${best.open.map((g) => `- ${g}`).join("\n")}`,
+    "Write the whole skeleton again. Keep the proved steps word for word. Replace each unproved step by 2–4 smaller `have` steps that lead to it (then derive the step from them with one short tactic line, or leave that derivation as a `sorry` step too). Each new step must be one fact of a kind automation closes without an idea: a closed numeric fact (decide, norm_num), a linear fact over ℕ / ℤ (omega) or an ordered field (linarith), a polynomial identity (ring), a nonlinear inequality whose squares or products are named in its statement, one application of a named Mathlib lemma, or one case of a case split. State every intermediate fact in full, with the hypotheses it needs; never leave a step that still needs the main idea of the proof.",
+  ].join("\n");
 }
 
 /** The heartbeat budget the program's provers verify their scripts with (the larger of theirs). */

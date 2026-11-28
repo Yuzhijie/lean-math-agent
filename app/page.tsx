@@ -1267,8 +1267,8 @@ export default function Home() {
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/20 bg-primary/5 px-4 py-3">
                           <p className="text-sm text-muted-foreground">
                             {tr(
-                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。先由程序自己证明；程序证不出时先把证明拆成小步，每一步交给程序和本地模型（本地模型无费用，拆解本身由通用模型完成，有少量费用）；没有本地模型时会先询问是否用收费模型。",
-                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes. The program tries first; if it cannot prove it, the proof is cut into small steps, each given to the program and the local model (the local model costs nothing; the decomposition itself is written by the general model at a small cost); without a local model you are asked before a paid model is used.",
+                              "形式化证明是求解的最后一步，需要手动开始，可能需要几分钟。先由程序自己证明；整体证不出时把证明分成小段，每一段由程序分别证明，没证出的段再分细重试（分段由通用模型完成，有少量费用）。写完整证明的模型（本地或收费）不会自动调用，需要时会先询问。",
+                              "The formal proof is the last solving step. Start it by hand; it can take a few minutes. The program tries first; when it cannot prove the statement as a whole, the proof is cut into pieces, each proved by the program, and the pieces left over are cut finer and tried again (the cutting is written by the general model at a small cost). A model that writes whole proofs (local or paid) is never called by itself: you are asked first.",
                             )}
                           </p>
                           <Button
@@ -1365,10 +1365,14 @@ export default function Home() {
                       {leanProofAttempt.model_offer && !leanProofAttempt.success && (
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
                           <span className="text-muted-foreground">
-                            {tr("可以让模型尝试写证明，会产生费用", "The model can try to write a proof, at a cost")}
+                            {leanProofAttempt.model_offer.free
+                              ? tr("可以让本地模型尝试写证明，无费用", "The local model can try to write a proof, at no cost")
+                              : tr("可以让模型尝试写证明，会产生费用", "The model can try to write a proof, at a cost")}
                             {leanProofAttempt.model_offer.model &&
                               tr(`：模型 ${leanProofAttempt.model_offer.model}`, `: model ${leanProofAttempt.model_offer.model}`)}
-                            {leanProofAttempt.model_offer.price
+                            {leanProofAttempt.model_offer.free
+                              ? ""
+                              : leanProofAttempt.model_offer.price
                               ? leanProofAttempt.model_offer.price.input === 0 && leanProofAttempt.model_offer.price.output === 0
                                 ? tr("（价格表里记为 0，本地模型）", " (priced 0 in the price table: a local model)")
                                 : tr(
@@ -1376,7 +1380,9 @@ export default function Home() {
                                     `, $${leanProofAttempt.model_offer.price.input} in / $${leanProofAttempt.model_offer.price.output} out per million tokens`,
                                   )
                               : tr("（价格表里没有它的价格）", " (no price for it in the price table)")}
-                            {tr("。通常需要几分钟，不保证证出；费用计入今日用量。", ". It usually takes a few minutes and may not find a proof; the cost counts toward today's usage.")}
+                            {leanProofAttempt.model_offer.free
+                              ? tr("。通常需要几分钟；程序证不出的题，它也很少能证出。", ". It usually takes a few minutes; it rarely proves what the program could not.")
+                              : tr("。通常需要几分钟，不保证证出；费用计入今日用量。", ". It usually takes a few minutes and may not find a proof; the cost counts toward today's usage.")}
                           </span>
                           <Button
                             size="sm"
@@ -1385,7 +1391,7 @@ export default function Home() {
                             loading={busy === "lean-attempt"}
                           >
                             <Play className="h-3.5 w-3.5" />
-                            {busy === "lean-attempt" ? tr("证明中…", "Proving…") : tr("用模型尝试（收费）", "Try with the model (costs)")}
+                            {busy === "lean-attempt" ? tr("证明中…", "Proving…") : leanProofAttempt.model_offer.free ? tr("用本地模型尝试（免费）", "Try the local model (free)") : tr("用模型尝试（收费）", "Try with the model (costs)")}
                           </Button>
                         </div>
                       )}

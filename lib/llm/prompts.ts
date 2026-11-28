@@ -314,6 +314,8 @@ export function sketchUserMessage(args: {
   /** A numbered informal proof (INFORMAL_PROOF_SYSTEM): the sketch follows its steps. */
   informalProof?: string;
   previousErrors?: string;
+  /** An earlier skeleton Lean accepted whose steps were not all proved: write a finer one (lib/prover/sketch.ts). */
+  refine?: string;
   premises?: string;
 }): string {
   const parts: string[] = [];
@@ -323,6 +325,7 @@ export function sketchUserMessage(args: {
   if (args.informalProof) parts.push(`Informal proof — follow it step by step: one \`have\` per numbered step (its fact as the statement, \`:= by sorry\` unless it is immediate), then combine them:\n${args.informalProof}`);
   else if (args.sketchHint) parts.push(`Informal proof idea (a hint):\n${args.sketchHint}`);
   if (args.premises) parts.push(args.premises);
+  if (args.refine) parts.push(args.refine);
   if (args.previousErrors) parts.push(`Your previous sketch did not elaborate. Lean said:\n${args.previousErrors}\nFix the structure (statements of the holes, tactic names, syntax) and write the sketch again.`);
   parts.push("Return the sketch in one ```lean block.");
   return parts.join("\n\n");

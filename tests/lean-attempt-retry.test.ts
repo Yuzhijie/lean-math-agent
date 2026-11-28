@@ -180,7 +180,7 @@ describe("the program first, the model only when asked", () => {
     expect(a.model_offer).toBeDefined();
     expect(a.failure_reason).toMatch(/会产生模型费用/);
     expect(a.statement_accepted).toBe(true);
-    expect(a.limitations?.join("\n")).toMatch(/已尝试（不用模型）/);
+    expect(a.limitations?.join("\n")).toMatch(/已尝试（不用模型写证明）/);
   });
 
   it("does not offer anything when the program proves it", async () => {
@@ -222,7 +222,7 @@ describe("the program first, the model only when asked", () => {
   });
 });
 
-describe("a local prover model runs without asking", () => {
+describe("a local prover model is not called unasked", () => {
   const env = { ...process.env };
   beforeEach(() => {
     process.env.LLM_API_KEY = "k";
@@ -231,94 +231,109 @@ describe("a local prover model runs without asking", () => {
     process.env.LLM_PROVER_MODEL = "goedel-prover-v2-8b";
     process.env.LLM_PROVER_BASE_URL = "http://localhost:11434/v1";
     process.env.LLM_PROVER_API_KEY = "ollama";
+    delete process.env.LEAN_LOCAL_PROVER;
   });
   afterEach(() => {
     process.env = { ...env };
   });
 
-  it("the program fails → the local model proves, inside a free-only scope, and no offer is made", async () => {
+  it("the program fails → no whole proof by the local model; it is offered as free", async () => {
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(a.success).toBe(false);
+    expect(a.model_offer).toMatchObject({ model: "goedel-prover-v2-8b", free: true });
+    expect(a.failure_reason).toMatch(/本地模型可以再试一次，无费用/);
+  });
+
+  it("asked for → the local model writes proofs inside a free-only scope", async () => {
     const { freeModelsOnly } = await import("@/lib/llm/free-models");
     let freeInside: boolean | undefined;
     m.proveWholeTheorem.mockImplementation(async () => {
       freeInside = freeModelsOnly();
       return { ok: true, verification: okVerify, source: "theorem gcd_two_powers : True := by trivial", tactics: "trivial", samples: 1, rounds: 1, candidates: [] };
     });
-    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    const first = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: first });
     expect(freeInside).toBe(true);
     expect(a.success).toBe(true);
+  });
+
+  it("LEAN_LOCAL_PROVER=on: it runs by itself after the program, as before, and nothing is offered", async () => {
+    process.env.LEAN_LOCAL_PROVER = "on";
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(m.proveBySketch.mock.calls[0][0].config).toMatchObject({ holeProver: true, freeHoleProver: true });
     expect(a.model_offer).toBeUndefined();
     expect(a.limitations?.join("\n")).toMatch(/改用本地模型 goedel-prover-v2-8b 写证明（无费用）/);
   });
 
-  it("the local model fails too → an ordinary failure, still no paid offer", async () => {
-    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
-    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
-    expect(a.success).toBe(false);
-    expect(a.model_offer).toBeUndefined();
-  });
-
-  it("a hosted prover model is still offered first", async () => {
+  it("a hosted prover model is offered at its price", async () => {
     process.env.LLM_PROVER_BASE_URL = "https://openrouter.ai/api/v1";
     process.env.LLM_PROVER_MODEL = "google/gemini-3.1-pro-preview";
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
     expect(m.proveWholeTheorem).not.toHaveBeenCalled();
     expect(a.model_offer?.model).toBe("google/gemini-3.1-pro-preview");
+    expect(a.model_offer?.free).toBeUndefined();
   });
 });
 
-describe("small steps before the local model", () => {
+describe("the proof in pieces, each for the program", () => {
   const env = { ...process.env };
   beforeEach(() => {
     process.env.LLM_API_KEY = "k";
     process.env.LLM_BASE_URL = "https://openrouter.ai/api/v1";
     process.env.LLM_MODEL = "openai/gpt-5.6-luna";
-    process.env.LLM_PROVER_MODEL = "goedel-prover-v2-8b";
-    process.env.LLM_PROVER_BASE_URL = "http://localhost:11434/v1";
-    process.env.LLM_PROVER_API_KEY = "ollama";
+    process.env.LLM_PROVER_MODEL = "google/gemini-3.1-pro-preview";
+    process.env.LLM_PROVER_BASE_URL = "https://openrouter.ai/api/v1";
     delete process.env.LEAN_DECOMPOSE;
+    delete process.env.LEAN_DECOMPOSE_REFINE;
+    delete process.env.LEAN_LOCAL_PROVER;
     delete process.env.LEAN_SERVER_MODE;
   });
   afterEach(() => {
     process.env = { ...env };
   });
-  const sketchOk = { ok: true, unavailable: false, sketches: 1, holes: 4, holesSolved: 4, holesByProver: 1, holesByProgram: 2, llmCalls: 3, log: "", durationMs: 5, source: "theorem gcd_two_powers : True := by\n  have h : True := trivial\n  exact h", tactics: "have h : True := trivial\nexact h", verification: okVerify };
+  const sketchOk = { ok: true, unavailable: false, sketches: 1, holes: 4, holesSolved: 4, holesByProver: 0, holesByProgram: 2, llmCalls: 1, log: "", durationMs: 5, source: "theorem gcd_two_powers : True := by\n  have h : True := trivial\n  exact h", tactics: "have h : True := trivial\nexact h", verification: okVerify };
 
-  it("the program fails → the proof is cut into steps, each step for the program and the free local model only", async () => {
+  it("the program fails on the whole → the pieces go to the program only, with rounds that cut finer", async () => {
     m.proveBySketch.mockResolvedValue(sketchOk);
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program", solution: { summary: "先化简再配方", steps: [{ title: "化简", content: "…" }] } as never });
     expect(m.proveBySketch).toHaveBeenCalledTimes(1);
     const arg = m.proveBySketch.mock.calls[0][0];
-    expect(arg.config).toMatchObject({ holeProver: true, holeSearch: false, freeHoleProver: true });
+    expect(arg.config).toMatchObject({ holeProver: false, holeSearch: false, refine: 2 });
     expect(arg.sketchHint).toContain("先化简再配方");
     expect(m.proveWholeTheorem).not.toHaveBeenCalled();
     expect(a.success).toBe(true);
     expect(a.strategy).toBe("sketch");
     expect(a.holes).toBe(4);
-    expect(a.limitations?.join("\n")).toMatch(/拆成 4 个小步.*程序 3 步、本地模型 1 步/);
+    expect(a.model_offer).toBeUndefined();
+    expect(a.limitations?.join("\n")).toMatch(/分成小段分别证明.*全部由程序证明/);
   });
 
-  it("the steps are not all proved → said in the tried list, then whole proofs by the local model as before", async () => {
-    m.proveBySketch.mockResolvedValue({ ...sketchOk, ok: false, holesSolved: 2, holesByProver: 0, source: undefined, verification: undefined });
+  it("pieces left unproved → named in the result, and the model is offered, not run", async () => {
+    m.proveBySketch.mockResolvedValue({ ...sketchOk, ok: false, sketches: 3, holesSolved: 2, source: undefined, verification: undefined, best: { steps: 5, open: ["⊢ a ∣ b", "⊢ b < c"] } });
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
-    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
     expect(a.success).toBe(false);
-    expect(a.limitations?.join("\n")).toMatch(/把证明拆成小步（1 种拆法，共 4 步，证出 2 步/);
+    expect(a.model_offer?.model).toBe("google/gemini-3.1-pro-preview");
+    const text = a.limitations?.join("\n") ?? "";
+    expect(text).toMatch(/把证明分段，各段由程序证明（3 种分法，走得最远的一种分成 5 段、证出 3 段）/);
+    expect(text).toMatch(/分段后仍未证出的段：⊢ a ∣ b；⊢ b < c/);
   });
 
   it("a decomposition that throws does not end the attempt", async () => {
     m.proveBySketch.mockRejectedValue(new Error("boom"));
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
-    expect(m.proveWholeTheorem).toHaveBeenCalledTimes(1);
+    expect(a.model_offer).toBeDefined();
     expect(a.limitations?.join("\n")).toMatch(/这一步出错，已跳过/);
   });
 
-  it("is not run when switched off, for a paid prover, or in a run that does both in one call", async () => {
+  it("is not run when switched off, when the model was asked for, or in a run that does both in one call", async () => {
     process.env.LEAN_DECOMPOSE = "off";
-    await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    const first = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
     delete process.env.LEAN_DECOMPOSE;
     await attemptLeanFormalization("p", { answer: "1" });
-    process.env.LLM_PROVER_BASE_URL = "https://openrouter.ai/api/v1";
-    await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: first });
     expect(m.proveBySketch).not.toHaveBeenCalled();
   });
 });

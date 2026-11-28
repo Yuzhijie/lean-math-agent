@@ -92,6 +92,11 @@ export function decomposeEnabled(): boolean {
   return !/^(off|false|0)$/i.test(process.env.LEAN_DECOMPOSE ?? "");
 }
 
+/** A free local prover is called without asking only when this is on (LEAN_LOCAL_PROVER=on); default off. */
+export function localProverEnabled(): boolean {
+  return /^(on|true|1)$/i.test(process.env.LEAN_LOCAL_PROVER ?? "");
+}
+
 /** The prover model, when calling it costs nothing (a local server, or priced 0 in LLM_PRICES). */
 export function freeProverModel(): string | undefined {
   try {
@@ -772,33 +777,14 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
       );
     }
 
-    // The Lean tab's first run stops here: everything that costs nothing has been tried, and the
-    // model's proofs cost money — the user decides (the route's `use_model`).
-    // A prover model that costs nothing (a local one) needs no asking: it runs next, and only free
-    // models are called from here on — the chain's paid fallback is cut off.
-    const freeModel = ctx.prover === "program" ? freeProverModel() : undefined;
-    if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
-    if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
-      const offer = modelOffer();
-      return {
-        attempted: true,
-        success: false,
-        formal_statement,
-        failure_reason: lt(
-          "陈述通过了检查，但程序自己的证明路线没有证出。可以让模型尝试写证明——会产生模型费用",
-          "The statement passed the checks, but the program's own routes did not prove it. The model can try to write a proof — this costs model usage",
-        ),
-        limitations: [...notes, lt(`已尝试（不用模型）：${tried.join("；")}`, `Tried (no model): ${tried.join("; ")}`), ...limitations],
-        model_offer: offer,
-      };
-    }
-
-    // Small steps first (the owner, 2026-11-28: "程序证明失败，先把证明小步拆解，再提交给本地模型"): a whole
-    // proof is more than the local prover writes in one go (two sessions ended with 0 complete proofs),
-    // one step of it often is not. The chat model writes the decomposition — a skeleton of `have`
-    // steps along the solution; a small cost, said in the notes —, each step goes to the hammer, the
-    // program's provers and then the local prover, which alone is called for a step (free models only).
-    if (freeModel && decomposeEnabled() && wholeProofEnabled() && !costCapReached() && process.env.LEAN_SERVER_MODE !== "spawn") {
+    // The proof in pieces, proved by the program (the owner, 2026-11-29: "程序证明失败本地模型也不会成功…
+    // 把焦点放在程序证明上，多次尝试，把证明分段证明"): the chat model writes a skeleton of `have` steps
+    // along the solution (the one paid call here, said in the notes); every step goes to the automation
+    // and the program's provers as a lemma of its own; a skeleton whose steps are not all proved goes
+    // back to be written finer (LEAN_DECOMPOSE_REFINE rounds, default 2), the steps already proved kept.
+    // The local prover joins in on a step only when it is switched on (LEAN_LOCAL_PROVER=on).
+    const freeModel = ctx.prover === "program" && localProverEnabled() ? freeProverModel() : undefined;
+    if (ctx.prover === "program" && decomposeEnabled() && wholeProofEnabled() && !costCapReached() && process.env.LEAN_SERVER_MODE !== "spawn") {
       const num = (name: string, d: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : d; };
       try {
         const sk = await proveBySketch({
@@ -812,39 +798,68 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
           config: {
             samples: 2,
             repairs: 1,
+            refine: num("LEAN_DECOMPOSE_REFINE", 2),
             maxHoles: 10,
             maxLlmHoles: 6,
             holeBudgetMs: num("LEAN_DECOMPOSE_STEP_MS", 180_000),
             timeBudgetMs: num("LEAN_DECOMPOSE_BUDGET_MS", 900_000),
             useMathlib,
-            holeProver: true,
+            holeProver: !!freeModel,
             holeSearch: false,
             freeHoleProver: true,
           },
         });
-        const how = lt(
-          `程序 ${sk.holesSolved - sk.holesByProver} 步、本地模型 ${sk.holesByProver} 步`,
-          `${sk.holesSolved - sk.holesByProver} by the program, ${sk.holesByProver} by the local model`,
-        );
+        const how = freeModel
+          ? lt(`程序 ${sk.holesSolved - sk.holesByProver} 步、本地模型 ${sk.holesByProver} 步`, `${sk.holesSolved - sk.holesByProver} by the program, ${sk.holesByProver} by the local model`)
+          : lt("全部由程序证明", "all by the program");
         if (sk.ok && sk.verification && sk.source) {
-          notes.push(lt(`证明先被拆成 ${sk.holes} 个小步（拆解由通用模型完成，有少量费用），各步分别证明：${how}`, `The proof was first cut into ${sk.holes} small steps (the decomposition by the general model, at a small cost), each proved on its own: ${how}`));
+          notes.push(lt(`证明被分成小段分别证明（分段由通用模型完成，有少量费用；${how}）`, `The proof was cut into pieces proved one by one (the decomposition by the general model, at a small cost; ${how})`));
           return done(sk.verification, sk.source, { strategy: "sketch", attempts: sk.sketches, holes: sk.holes, holes_solved: sk.holesSolved }, sk.tactics);
         }
         tried.push(
           sk.sketches
-            ? lt(`把证明拆成小步（${sk.sketches} 种拆法，共 ${sk.holes} 步，证出 ${sk.holesSolved} 步：${how}）`, `the proof cut into small steps (${sk.sketches} decomposition(s), ${sk.holes} steps, ${sk.holesSolved} proved: ${how})`)
-            : lt("把证明拆成小步（没有得到 Lean 接受的拆法）", "the proof cut into small steps (no decomposition Lean accepts)"),
+            ? lt(
+                `把证明分段，各段由程序证明（${sk.sketches} 种分法${sk.best ? `，走得最远的一种分成 ${sk.best.steps} 段、证出 ${sk.best.steps - sk.best.open.length} 段` : ""}）`,
+                `the proof in pieces, each for the program (${sk.sketches} decomposition(s)${sk.best ? `; the one that got furthest had ${sk.best.steps} pieces, ${sk.best.steps - sk.best.open.length} proved` : ""})`,
+              )
+            : lt("把证明分段（没有得到 Lean 接受的分法）", "the proof in pieces (no decomposition Lean accepts)"),
         );
+        if (sk.best?.open.length)
+          limitations.push(lt(`分段后仍未证出的段：${sk.best.open.slice(0, 4).join("；")}`, `Pieces still unproved: ${sk.best.open.slice(0, 4).join("; ")}`));
       } catch (e) {
         if (e instanceof CancelledError) throw e;
-        tried.push(lt("把证明拆成小步（这一步出错，已跳过）", "the proof cut into small steps (the step failed and was skipped)"));
+        tried.push(lt("把证明分段（这一步出错，已跳过）", "the proof in pieces (the step failed and was skipped)"));
       }
+    }
+
+    // What is left is a model writing whole proofs. A paid one costs money — the user decides (the route's
+    // `use_model`). A local one costs nothing but has not proved what the program could not, so it is
+    // not run unasked either (LEAN_LOCAL_PROVER=on runs it by itself, as before 2026-11-29).
+    if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
+    if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
+      const local = !!freeProverModel();
+      const offer = { ...modelOffer(), ...(local ? { free: true } : {}) };
+      return {
+        attempted: true,
+        success: false,
+        formal_statement,
+        statement_accepted: true,
+        failure_reason: local
+          ? lt("陈述通过了检查，但程序没有证出（整体证明和分段证明都试过）。本地模型可以再试一次，无费用，但它很少能证出程序证不出的题", "The statement passed the checks, but the program did not prove it (as a whole and in pieces). The local model can try, at no cost, though it rarely proves what the program could not")
+          : lt(
+              "陈述通过了检查，但程序自己的证明路线没有证出。可以让模型尝试写证明——会产生模型费用",
+              "The statement passed the checks, but the program's own routes did not prove it. The model can try to write a proof — this costs model usage",
+            ),
+        limitations: [...notes, lt(`已尝试（不用模型写证明）：${tried.join("；")}`, `Tried (no model writing proofs): ${tried.join("; ")}`), ...limitations],
+        model_offer: offer,
+      };
     }
 
     // 2. The whole-proof prover loop, with the solution as sketch.
     if (wholeProofEnabled() && !costCapReached()) {
       const { preset } = budgetPreset(ctx.budget ?? process.env.PROOF_BUDGET ?? "low");
-      const whole = await (freeModel ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f())(() => proveWholeTheorem({
+      const freeOnly = !!freeModel || (ctx.prover === "model" && !!freeProverModel());
+      const whole = await (freeOnly ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f())(() => proveWholeTheorem({
         sessionId,
         theoremName,
         theoremType,

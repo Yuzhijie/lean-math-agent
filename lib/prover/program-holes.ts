@@ -14,10 +14,10 @@
 import { planStages, runProverStages, type StagePhase } from "../lean/prover-stages";
 import type { ProgramStrategy } from "../types";
 
-export type HoleProver = Extract<ProgramStrategy, "geometry" | "induction" | "optimize" | "inequality" | "combinatorics" | "auto">;
+export type HoleProver = Extract<ProgramStrategy, "order" | "bounded" | "geometry" | "induction" | "optimize" | "inequality" | "combinatorics" | "auto">;
 
 /** The stages a hole goes through. */
-const HOLE_PHASES: readonly StagePhase[] = ["prover", "fallback"];
+const HOLE_PHASES: readonly StagePhase[] = ["script", "prover", "fallback"];
 
 export interface ProgramHoleResult {
   tactics: string;
