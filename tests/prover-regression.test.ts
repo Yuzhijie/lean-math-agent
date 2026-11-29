@@ -1,4 +1,5 @@
 import { wolstenholmeScripts } from "@/lib/lean/wolstenholme";
+import { towerScripts } from "@/lib/lean/tower-residues";
 import { selfDivisorScripts } from "@/lib/lean/self-divisor";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -281,7 +282,7 @@ describe("bench/provers.json", () => {
       optimize: looksOptimization,
       combinatorics: looksCombinatorial,
       inequality: (t) => inequalityFit(t) > 0,
-      order: (t) => orderProofScripts(t).length > 0 || selfDivisorScripts(t).length > 0 || wolstenholmeScripts(t).length > 0,
+      order: (t) => orderProofScripts(t).length > 0 || selfDivisorScripts(t).length > 0 || wolstenholmeScripts(t).length > 0 || towerScripts(t).length > 0,
       bounded: (t) => boundedMinScripts(t).length > 0 || productBoundedScripts(t).length > 0,
     };
     for (const c of cases) {

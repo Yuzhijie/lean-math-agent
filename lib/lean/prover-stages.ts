@@ -54,6 +54,7 @@ import { inductionProof, looksInductive } from "./induction";
 import { optimizationFit, optimizationProof } from "./optimize";
 import { selfDivisorScripts } from "./self-divisor";
 import { wolstenholmeScripts } from "./wolstenholme";
+import { TOWER_HEARTBEATS, towerScripts } from "./tower-residues";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -235,13 +236,19 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
       // the modulus is the variable itself (n ∣ a ^ (n - 1) + 1): the order argument modulo a prime factor of n
       const r = await verifyScripts(s, [...orderProofScripts(s.theoremType), ...selfDivisorScripts(s.theoremType), ...wolstenholmeScripts(s.theoremType)], budgetMs);
       if (r.proof) return r;
+      // a bounded modulus under a tower of exponents: one case per modulus, under a budget for all of them
+      const tower = towerScripts(s.theoremType);
+      if (tower.length) {
+        const t = await verifyScripts(s, tower, budgetMs, TOWER_HEARTBEATS);
+        if (t.proof) return t;
+      }
       // the bound is not the least common multiple of the orders: Lean is asked for the statement's negation
       const no = orderRefutation(s.theoremType);
       if (!no) return r;
