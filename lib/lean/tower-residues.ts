@@ -46,7 +46,7 @@ export const TOWER_HEARTBEATS = 4_000_000;
 const MAX_BITS = 1 << 20;
 
 /** Top-level split of `text` at `sep` (brackets respected). */
-function splitTop(text: string, sep: string): string[] {
+export function splitTop(text: string, sep: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let last = 0;
@@ -64,7 +64,7 @@ function splitTop(text: string, sep: string): string[] {
   return out.map((s) => s.trim());
 }
 
-function unwrap(text: string): string {
+export function unwrap(text: string): string {
   let t = text.trim();
   for (;;) {
     if (!t.startsWith("(") || !t.endsWith(")")) return t;
