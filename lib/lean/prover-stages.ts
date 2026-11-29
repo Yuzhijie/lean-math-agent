@@ -56,6 +56,7 @@ import { selfDivisorScripts } from "./self-divisor";
 import { wolstenholmeScripts } from "./wolstenholme";
 import { TOWER_HEARTBEATS, towerScripts } from "./tower-residues";
 import { POLY_DIVISOR_HEARTBEATS, polyDivisorScripts } from "./poly-divisor";
+import { universalDivisorScripts } from "./universal-divisor";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -237,7 +238,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -250,8 +251,8 @@ export const PROVER_STAGES: readonly ProverStage[] = [
         const t = await verifyScripts(s, tower, budgetMs, TOWER_HEARTBEATS);
         if (t.proof) return t;
       }
-      // g(n) ∣ f(n) for polynomials: the remainder, a bound, the small cases
-      const poly = polyDivisorScripts(s.theoremType);
+      // g(n) ∣ f(n) for polynomials (the remainder, a bound, the small cases); M ∣ P(n) for every n (the residues of each prime power)
+      const poly = [...polyDivisorScripts(s.theoremType), ...universalDivisorScripts(s.theoremType)];
       if (poly.length) {
         const t = await verifyScripts(s, poly, budgetMs, POLY_DIVISOR_HEARTBEATS);
         if (t.proof) return t;
