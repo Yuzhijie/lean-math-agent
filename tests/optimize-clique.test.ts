@@ -100,3 +100,36 @@ describe("a family that must cover the ground set", () => {
     expect(script).not.toMatch(/native_decide|sorry|first \|/);
   });
 });
+
+describe("a family without a cover condition, when no colouring gives the bound", () => {
+  const PACK6 = ": IsGreatest {t : ℕ | ∃ F : Finset (Finset (Fin 6)), (∀ A ∈ F, A.card = 3) ∧ (∀ A ∈ F, ∀ B ∈ F, A ≠ B → (A ∩ B).card ≤ 1) ∧ t = F.card} 4";
+  /** triples of 6 points, compatible when they share at most one point */
+  const packing = (): FamilyGraph => {
+    const g = graph(6, 3, 0);
+    const common = (a: number[], b: number[]) => a.filter((x) => b.includes(x)).length;
+    return { ...g, compat: g.sets.map((a) => g.sets.map((b) => a === b || common(a, b) <= 1)) };
+  };
+
+  it("the same search with nothing to cover: no family of 5 triples, one of 4", () => {
+    const t = cliqueTable(packing(), 0);
+    expect(t.verts).toHaveLength(20);
+    expect(new Set(t.codes)).toEqual(new Set([0]));
+    const five = cliqueSearch(t, 5);
+    expect(five.empty).toBe(true);
+    expect(five.nodes).toBeLessThan(20000);
+    expect(cliqueSearch(t, 4).empty).toBe(false);
+  });
+
+  it("the proof needs no fact about points", () => {
+    const st = parseFamily(PACK6)!;
+    expect(st.cover).toBeUndefined();
+    const g = packing();
+    const t = cliqueTable(g, 0);
+    const script = cliqueScript(st, g, t, [0, 1, 2, 3]);
+    expect(script).toContain("have hrun : (fun L => L.flatMap");
+    expect(script).toContain("[(5, List.range 20, 0)] = [] := by");
+    expect(script).not.toContain("hbit");
+    expect(script).not.toContain("hcover");
+    expect(script).toContain("(List.range 0).all");
+  });
+});

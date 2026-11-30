@@ -102,7 +102,15 @@ async function familyProof(session: ProofSession, fam: NonNullable<ReturnType<ty
   // from 7 points on the colouring search runs to its time limit before it gives up (Eventown on 7 points has none)
   if (byParity && g.sets.length >= 128) return byParity;
   const colours = colourFamily(g, fam.M);
-  if (!colours) return byParity ?? { reason: `no colouring of the subsets with ${fam.M} colours (the bound needs another argument)` };
+  if (!colours) {
+    if (byParity) return byParity;
+    // no colouring gives the bound (triples on 6 points meeting in at most one point: 4, but the 20 triples do not
+    // split into 4 classes of pairwise incompatible ones): the kernel runs the search for a family of M + 1 members
+    const table = cliqueTable(g, 0);
+    const search = cliqueSearch(table, fam.M + 1);
+    if (!search.empty) return { reason: `no colouring of the subsets with ${fam.M} colours, and the search for a family of ${fam.M + 1} members takes more than ${CLIQUE_MAX_NODES} nodes: not given to the kernel` };
+    return { tactics: cliqueScript(fam, g, table, best.map((v) => table.verts.indexOf(v))), reason: "" };
+  }
   return { tactics: familyScript(fam, g, best, colours), reason: "" };
 }
 

@@ -127,7 +127,8 @@ export interface CliqueTable {
 
 export function cliqueTable(g: FamilyGraph, points: number): CliqueTable {
   const verts = g.sets.map((_, i) => i).filter((i) => g.ok[i]);
-  const codes = verts.map((v) => g.sets[v].reduce((a, x) => a + 2 ** x, 0));
+  // points = 0: no cover condition — nothing to cover, every mask is 0 and the search is the plain one for a compatible family
+  const codes = verts.map((v) => (points === 0 ? 0 : g.sets[v].reduce((a, x) => a + 2 ** x, 0)));
   const adj = verts.map((v, i) => verts.reduce((a, w, j) => (j !== i && g.compat[v][w] && g.compat[w][v] ? a | (1n << BigInt(j)) : a), 0n));
   return { verts, codes, adj, points };
 }
@@ -198,7 +199,7 @@ export function cliqueScript(st: FamilyStatement, g: FamilyGraph, t: CliqueTable
       { prop: `${f} (SL.getD j ∅) (SL.getD i ∅)`, arg: `(${h} _ ${mj} _ ${mi})` },
     ];
   });
-  const cover = st.cover!;
+  const cover = st.cover;
   const step = [
     `(fun (nd : ℕ × List ℕ × ℕ) => match nd.2.1 with`,
     `       | [] => if nd.1 = 0 ∧ ((List.range ${N}).all fun x => nd.2.2.testBit x) = true then [(nd.1, nd.2.1, nd.2.2)] else []`,
@@ -217,14 +218,15 @@ export function cliqueScript(st: FamilyStatement, g: FamilyGraph, t: CliqueTable
     `  decide +kernel`,
     `have hadj : ∀ i ∈ List.range ${n}, ∀ j ∈ List.range ${n}, i < j → ${pairs.map((p) => `${p.prop} → `).join("")}(AL.getD i 0).testBit j = true := by`,
     `  decide +kernel`,
-    `have hbit : ∀ i ∈ List.range ${n}, ∀ x : Fin ${N}, x ∈ SL.getD i ∅ → (CL.getD i 0).testBit (x : ℕ) = true := by`,
-    `  decide +kernel`,
+    ...(cover ? [`have hbit : ∀ i ∈ List.range ${n}, ∀ x : Fin ${N}, x ∈ SL.getD i ∅ → (CL.getD i 0).testBit (x : ℕ) = true := by`, `  decide +kernel`] : []),
     `have hrun : (fun L => L.flatMap ${step})^[${n + 1}] [${root}] = [] := by`,
     `  decide +kernel`,
     `refine ⟨⟨{${witness.map((i) => setText(g.sets[t.verts[i]])).join(", ")}}, ?_⟩, ?_⟩`,
     `· decide +kernel`,
     `· rintro t ⟨${st.family}, ${hypPattern(st)}, rfl⟩`,
-    ...(cover.pointwise
+    ...(!cover
+      ? []
+      : cover.pointwise
       ? [`  have hcover : ∀ x : Fin ${N}, ∃ A ∈ ${st.family}, x ∈ A := ${hyp(cover.index)}`]
       : [
           `  have hcover : ∀ x : Fin ${N}, ∃ A ∈ ${st.family}, x ∈ A := by`,
@@ -250,12 +252,16 @@ export function cliqueScript(st: FamilyStatement, g: FamilyGraph, t: CliqueTable
     `      exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨i, List.mem_filter.mpr ⟨hi, decide_eq_true hA⟩, rfl⟩)`,
     `    exact (Finset.card_le_card hsubset).trans ((List.toFinset_card_le _).trans (by simp))`,
     `  have hl_cov : ((List.range ${N}).all fun x => ((${SL}).foldr (fun i a => CL.getD i 0 ||| a) 0).testBit x) = true := by`,
-    `    rw [List.all_eq_true]`,
-    `    intro x hx`,
-    `    rw [clique_bits]`,
-    `    obtain ⟨A, hA, hxA⟩ := hcover ⟨x, List.mem_range.mp hx⟩`,
-    `    obtain ⟨i, hi, rfl⟩ := hidx A ${single.map((s) => s.arg).join(" ")}`,
-    `    exact Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨i, List.mem_filter.mpr ⟨hi, decide_eq_true hA⟩, hbit i hi _ hxA⟩))`,
+    ...(!cover
+      ? [`    rfl`]
+      : [
+          `    rw [List.all_eq_true]`,
+          `    intro x hx`,
+          `    rw [clique_bits]`,
+          `    obtain ⟨A, hA, hxA⟩ := hcover ⟨x, List.mem_range.mp hx⟩`,
+          `    obtain ⟨i, hi, rfl⟩ := hidx A ${single.map((s) => s.arg).join(" ")}`,
+          `    exact Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨i, List.mem_filter.mpr ⟨hi, decide_eq_true hA⟩, hbit i hi _ hxA⟩))`,
+        ]),
     `  have hno := clique_search (fun v j => (AL.getD v 0).testBit j) (fun i => CL.getD i 0) ${N} _ (fun k c mask => rfl) ${n + 1} _ hrun ${root} (List.mem_singleton.mpr rfl) _ hl_sub hl_pw (hF.trans hl_len)`,
     `  exact absurd (hl_cov.symm.trans hno) (by decide)`,
   ].join("\n");
