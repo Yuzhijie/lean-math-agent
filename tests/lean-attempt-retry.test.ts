@@ -300,7 +300,7 @@ describe("the proof in pieces, each for the program", () => {
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program", solution: { summary: "先化简再配方", steps: [{ title: "化简", content: "…" }] } as never });
     expect(m.proveBySketch).toHaveBeenCalledTimes(1);
     const arg = m.proveBySketch.mock.calls[0][0];
-    expect(arg.config).toMatchObject({ holeProver: false, holeSearch: false, refine: 2 });
+    expect(arg.config).toMatchObject({ holeProver: false, holeSearch: false, refine: 2, skeletonRole: "general" });
     expect(arg.sketchHint).toContain("先化简再配方");
     expect(m.proveWholeTheorem).not.toHaveBeenCalled();
     expect(a.success).toBe(true);

@@ -799,6 +799,9 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
             samples: 2,
             repairs: 1,
             refine: num("LEAN_DECOMPOSE_REFINE", 2),
+            // the skeletons by the general model: with a hosted model as LLM_PROVER_MODEL they went to it
+            // (deepseek-v4-pro, cut off at 5 minutes) — a paid prover is called only when the user asks
+            skeletonRole: "general",
             maxHoles: 10,
             maxLlmHoles: 6,
             holeBudgetMs: num("LEAN_DECOMPOSE_STEP_MS", 180_000),

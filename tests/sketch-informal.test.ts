@@ -167,3 +167,21 @@ describe("the proof in pieces for the program only: rounds that cut finer", () =
     expect(wholeMock).not.toHaveBeenCalled();
   });
 });
+
+describe("who writes the skeletons", () => {
+  const cfg = { samples: 1, repairs: 0, refine: 0, holeProver: false, holeSearch: false, useMathlib: false, holeBudgetMs: 60_000, timeBudgetMs: 300_000 };
+  it("the prover role when it is a hosted chat model — unless the caller says the general model", async () => {
+    const before = process.env.LLM_PROVER_MODEL;
+    process.env.LLM_PROVER_MODEL = "deepseek/deepseek-v4-pro";
+    try {
+      await proveBySketch({ sessionId: "s", theoremName: "t", theoremType: TYPE, sketchHint: "AM-GM", config: cfg });
+      expect(sampleMock.mock.calls[0][0].role).toBe("prover");
+      sampleMock.mockClear();
+      await proveBySketch({ sessionId: "s", theoremName: "t", theoremType: TYPE, sketchHint: "AM-GM", config: { ...cfg, skeletonRole: "general" } });
+      expect(sampleMock.mock.calls[0][0].role).toBe("general");
+    } finally {
+      if (before === undefined) delete process.env.LLM_PROVER_MODEL;
+      else process.env.LLM_PROVER_MODEL = before;
+    }
+  });
+});

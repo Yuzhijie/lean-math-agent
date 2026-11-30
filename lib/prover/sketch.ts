@@ -23,7 +23,7 @@
  * search). They lease REPL workers of their own, so the sketch's session is closed for that pass and
  * reopened for whatever remains.
  */
-import { chatProverRole } from "../llm/config";
+import { chatProverRole, type ModelRole } from "../llm/config";
 import { withFreeModelsOnly } from "../llm/free-models";
 import { goalToStatement } from "../lean/goal-statement";
 import { assembleLeanSource } from "../lean/assemble";
@@ -71,6 +71,12 @@ export interface SketchConfig {
    * cut into smaller ones. The proofs of steps already found are kept (by the step's statement).
    */
   refine: number;
+  /**
+   * Who writes the skeletons. Unset: the prover role when it is asked the chat way, else the general
+   * model (chatProverRole). The Lean tab's program run sets "general": a skeleton is written without
+   * asking, and a paid prover model is only called when the user asks for it.
+   */
+  skeletonRole?: ModelRole;
   /** After the prover, a goal-level search by the chat model on a hole it left open (default true). Off: the hole stays open — the Lean tab's free decomposition, where only the local prover may be called for a step. */
   holeSearch: boolean;
   /** The hole prover's calls go to free models only (lib/llm/free-models.ts): a local prover that is down does not fall back to a paid model. */
@@ -101,6 +107,7 @@ export function loadSketchConfig(overrides: Partial<SketchConfig> = {}): SketchC
       overrides.holeProver ??
       (process.env.SKETCH_HOLE_PROVER === "on" ? true : process.env.SKETCH_HOLE_PROVER === "off" ? false : !!(process.env.LLM_PROVER_MODEL || process.env.LLM_PROVER_MODELS)),
     refine: overrides.refine ?? 0,
+    skeletonRole: overrides.skeletonRole,
     holeSearch: overrides.holeSearch ?? true,
     freeHoleProver: overrides.freeHoleProver ?? false,
     programHoles: overrides.programHoles ?? process.env.SKETCH_PROGRAM_HOLES !== "false",
@@ -253,7 +260,7 @@ export async function proveBySketch(args: SketchArgs): Promise<SketchResult> {
           },
         ],
         n: cfg.samples,
-        role: chatProverRole(),
+        role: cfg.skeletonRole ?? chatProverRole(),
         temperature: 0.7,
         maxTokens: 4096,
         timeoutMs: Math.max(30_000, Math.min(timeLeft(), 300_000)),
