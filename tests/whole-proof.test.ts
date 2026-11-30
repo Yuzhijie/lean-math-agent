@@ -292,6 +292,37 @@ describe("time limits with a slow local prover", () => {
   });
 });
 
+describe("a hosted reasoning model as the prover (asked the chat way)", () => {
+  it("its first call waits LLM_PROVER_TIMEOUT_MS and may write LLM_PROVER_MAX_TOKENS, when the owner set them", async () => {
+    process.env.LLM_PROVER_MODEL = "deepseek/deepseek-v4-pro";
+    process.env.LLM_PROVER_TIMEOUT_MS = "900000";
+    process.env.LLM_PROVER_MAX_TOKENS = "32000";
+    try {
+      sampleMock.mockResolvedValue([]);
+      await proveWholeTheorem({ sessionId: "s", theoremName: NAME, theoremType: TYPE, config: { samples: 2, rounds: 0, timeBudgetMs: 90_000 } });
+      const call = sampleMock.mock.calls[0][0];
+      expect(call.timeoutMs).toBe(900_000);
+      expect(call.maxTokens).toBe(32_000);
+      expect(call.n).toBe(2); // a hosted model is still asked for its samples at once
+    } finally {
+      delete process.env.LLM_PROVER_MODEL;
+      delete process.env.LLM_PROVER_TIMEOUT_MS;
+      delete process.env.LLM_PROVER_MAX_TOKENS;
+    }
+  });
+
+  it("nothing set → the general limits, as before", async () => {
+    process.env.LLM_PROVER_MODEL = "deepseek/deepseek-v4-pro";
+    try {
+      sampleMock.mockResolvedValue([]);
+      await proveWholeTheorem({ sessionId: "s", theoremName: NAME, theoremType: TYPE, config: { samples: 1, rounds: 0 } });
+      expect(sampleMock.mock.calls[0][0].timeoutMs).toBeUndefined();
+    } finally {
+      delete process.env.LLM_PROVER_MODEL;
+    }
+  });
+});
+
 describe("a candidate that was finished early", () => {
   it("drops the extra tactics and verifies again instead of failing", async () => {
     sampleMock.mockResolvedValue(["```lean\ntheorem amgm (x y : ℝ) : x * y ≤ (x ^ 2 + y ^ 2) / 2 := by\n  nlinarith [sq_nonneg (x - y)]\n  linarith\n```"]);

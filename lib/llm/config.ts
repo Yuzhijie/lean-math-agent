@@ -319,6 +319,21 @@ export function proverModelName(): string {
   return parseFallbackModels(process.env.LLM_PROVER_MODEL ?? process.env.LLM_PROVER_MODELS)[0] ?? "prover";
 }
 
+/**
+ * What the owner set for the prover role itself (LLM_PROVER_TIMEOUT_MS / LLM_PROVER_MAX_TOKENS), for a
+ * prover that is asked the chat way — a hosted reasoning model: its first call of the whole-proof
+ * loop had the general LLM_TIMEOUT_MS (a proof by deepseek-v4-pro was cut off after exactly 300 s
+ * with LLM_PROVER_TIMEOUT_MS=900000 set), and the general completion cap. Unset → undefined: the
+ * general values, as before.
+ */
+export function chatProverLimits(): { maxTokens?: number; timeoutMs?: number } {
+  const num = (name: string) => {
+    const v = Number(process.env[name]);
+    return process.env[name] && Number.isFinite(v) && v > 0 ? v : undefined;
+  };
+  return { maxTokens: num("LLM_PROVER_MAX_TOKENS"), timeoutMs: num("LLM_PROVER_TIMEOUT_MS") };
+}
+
 /** Settings for native prover calls: long chain-of-thought output needs room and time. */
 export function nativeProverSettings(): { maxTokens: number; timeoutMs: number; temperature?: number } {
   const num = (name: string) => {

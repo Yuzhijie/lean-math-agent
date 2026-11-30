@@ -25,7 +25,7 @@ import { mainAssignmentIndex, sanitizeLeanBody } from "../lean/sanitize";
 import { formatSuggestions, librarySearchSuggestions } from "../lean/suggest";
 import { CostCapError, LlmError, sampleText, type ChatMessage } from "../llm/client";
 import { WHOLE_PROOF_SYSTEM, nativeProverPrompt, nativeProverRepairPrompt, wholeProofRepairMessage, wholeProofUserMessage } from "../llm/prompts";
-import { nativeProverSettings, proverModelName, proverPromptStyle } from "../llm/config";
+import { chatProverLimits, nativeProverSettings, proverModelName, proverPromptStyle } from "../llm/config";
 import { costCapReached, expectedLatencyMs, scopeCostCap } from "../llm/usage-tracker";
 import { lt } from "../llm/output-locale";
 
@@ -198,6 +198,7 @@ export async function proveWholeTheorem(args: WholeProofArgs): Promise<WholeProo
   // first, long output); a chat model gets our instructions, goal state and premises.
   const native = proverPromptStyle() === "native";
   const nativeSettings = native ? nativeProverSettings() : undefined;
+  const chatLimits = native ? {} : chatProverLimits();
   // A slow local prover: the whole stage (every round, every call) ends WHOLE_PROOF_NATIVE_MAX_MS after it
   // started (default 5 min; 0 = no cap, each call waits up to LLM_PROVER_TIMEOUT_MS) — a solve once spent
   // over 20 minutes here on a theorem the model could not prove.
@@ -254,7 +255,7 @@ export async function proveWholeTheorem(args: WholeProofArgs): Promise<WholeProo
         ? nativeSettings.timeoutMs
         : Math.max(60_000, Math.min(timeLeft(), nativeSettings.timeoutMs))
       : round === 0
-        ? undefined
+        ? chatLimits.timeoutMs // the prover role's own limit when the owner set one, else the general one
         : Math.max(30_000, Math.min(timeLeft(), 180_000));
     if (cfg.strictBudget) timeoutMs = Math.max(30_000, Math.min(timeoutMs ?? Infinity, timeLeft()));
     if (nativeSettings && nativeCap > 0) timeoutMs = Math.max(30_000, Math.min(timeoutMs ?? Infinity, nativeLeft()));
@@ -305,7 +306,7 @@ export async function proveWholeTheorem(args: WholeProofArgs): Promise<WholeProo
           n: cfg.samples,
           role: "prover",
           temperature: nativeSettings?.temperature ?? cfg.temperature,
-          maxTokens: nativeSettings ? Math.max(cfg.maxTokens, nativeSettings.maxTokens) : cfg.maxTokens,
+          maxTokens: nativeSettings ? Math.max(cfg.maxTokens, nativeSettings.maxTokens) : Math.max(cfg.maxTokens, chatLimits.maxTokens ?? 0),
           timeoutMs,
         });
       }
