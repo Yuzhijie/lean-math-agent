@@ -25,9 +25,10 @@ import { splitLets, squash, stripParens } from "./lets";
 import { orbitEvalCommand, orbitScript, orbitShape, parseReps } from "./orbit";
 import { circularScript, circularShape } from "./circular";
 import { parseLevels, rowEvalCommand, rowScript, rowShape, type RowShape } from "./rows";
+import { dualFamily, toggleEvalCommand, toggleScript, toggleShape } from "./toggle";
 import { vennScript } from "./venn";
 
-export type CombinatoricsMethod = "orbits" | "circular" | "rows" | "venn" | "finite";
+export type CombinatoricsMethod = "orbits" | "circular" | "rows" | "toggle" | "venn" | "finite";
 
 export function looksCombinatorial(theoremType: string): boolean {
   if (looksGeometric(theoremType)) return false;
@@ -59,7 +60,7 @@ export function combinatorialFit(theoremType: string): 0 | 1 | 2 {
  * over every arrangement.
  */
 export function writtenCount(theoremType: string): boolean {
-  return looksCombinatorial(theoremType) && Boolean(circularShape(theoremType) || orbitShape(theoremType) || rowShape(theoremType));
+  return looksCombinatorial(theoremType) && Boolean(circularShape(theoremType) || orbitShape(theoremType) || rowShape(theoremType) || toggleShape(theoremType));
 }
 
 export interface CombinatoricsProof {
@@ -203,6 +204,31 @@ export async function combinatoricsProof(args: {
       } catch (e) {
         if (e instanceof CancelledError) throw e;
         reasons.push(`rows: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+      }
+    }
+    // 2b. boards reached by moves that switch fixed cells (toggle.ts)
+    const tog = toggleShape(theoremType);
+    if (tog) {
+      try {
+        const msgs = await session.evaluate(toggleEvalCommand(tog), Number(process.env.COMBINATORICS_EVAL_TIMEOUT_MS ?? 60_000));
+        const moves = parseReps(msgs.find((m) => m.severity === "info")?.data ?? "");
+        if (!moves || moves.length !== tog.a * tog.b) reasons.push(`toggle: Lean did not list the moves (${msgs.find((m) => m.severity === "error")?.data.split("\n")[0] ?? "no output"})`);
+        else {
+          const d = dualFamily(moves, tog.rows * tog.cols);
+          const count = 2n ** BigInt("dual" in d ? moves.length : d.rank);
+          if (count !== tog.total) {
+            // the reached boards are the span of the moves: 2 ^ rank of them, whatever the statement says
+            return { reason: `the moves have rank ${"dual" in d ? moves.length : d.rank} over the field of two elements: ${count} boards are reached, the statement says ${tog.total}`, counterexample: `${count} ≠ ${tog.total}` };
+          }
+          if (!("dual" in d)) reasons.push(`toggle: the ${moves.length} moves are dependent (rank ${d.rank}); the count ${count} is right, but the written proof is for independent moves`);
+          else {
+            const p = await verify(toggleScript(tog, d.dual), "toggle");
+            if (p) return { proof: p, reason: "" };
+          }
+        }
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        reasons.push(`toggle: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
       }
     }
     // 3. Venn regions, 4. finite decision — after the intros
