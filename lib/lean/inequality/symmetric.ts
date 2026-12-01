@@ -27,7 +27,7 @@ import { ID, Unsupported, letsUsed, num, power, runHelper as runScript, toAst, t
 export { inlineLets, letsUsed } from "./shared";
 
 /** The names the proof introduces itself; a statement that uses one is left to the other routes. */
-const OWN = ["amgm_", "p_", "q_", "hpd_", "hqd_", "hp_", "hq_", "ht1_", "ht2_", "e_", "t_", "hfrac_", "hnum_", "hg_", "hden_", "hdiff_", "heq_", "hzero_", "hp0_", "hq0_", "hsq_", "hxy_", "hyz_"];
+const OWN = ["amgm_", "p_", "q_", "hpd_", "hqd_", "hp_", "hq_", "ht1_", "ht2_", "e_", "t_", "hfrac_", "hnum_", "hg_", "hden_", "hdiff_", "heq_", "hzero_", "hp0_", "hq0_", "hsq_", "hxy_", "hyz_", "hpow_"];
 
 export interface SymmetricSetting {
   vars: [string, string, string];
@@ -127,6 +127,8 @@ interface HelperPart {
   /** the rest has no negative coefficient */
   expanded_coef: boolean;
   linear: "P" | "Q" | null;
+  /** the exponent of that term: 1 for c·p, k for a pure power c·p ^ k when the form has no linear term */
+  power?: number;
 }
 
 interface HelperAnswer {
@@ -349,7 +351,13 @@ export function script(pl: Plan): string {
         "  · rw [← hnum_]",
         "    exact e_",
         "  · exact absurd e_ hden_.ne'",
-        `have ${h1} : ${first} = 0 := le_antisymm (by linarith only [${["hzero_", "hp_", "hq_", "ht1_", "ht2_", ...monomials].join(", ")}]) ${pos1}`,
+        ...((f.part.power ?? 1) > 1
+          ? [
+              // no term c·p in the form: its pure power c·p ^ k is ≤ 0, and a power that is 0 is the power of 0
+              `have hpow_ : ${first} ^ ${f.part.power} = 0 := le_antisymm (by linarith only [${["hzero_", "hp_", "hq_", "ht1_", "ht2_", ...monomials].join(", ")}]) (pow_nonneg ${pos1} ${f.part.power})`,
+              `have ${h1} : ${first} = 0 := (pow_eq_zero_iff (by norm_num : (${f.part.power}:ℕ) ≠ 0)).mp hpow_`,
+            ]
+          : [`have ${h1} : ${first} = 0 := le_antisymm (by linarith only [${["hzero_", "hp_", "hq_", "ht1_", "ht2_", ...monomials].join(", ")}]) ${pos1}`]),
         `have ${h2} : ${second} = 0 := by`,
         `  have t_ := ${fact}`,
         `  rw [${h1}] at t_`,

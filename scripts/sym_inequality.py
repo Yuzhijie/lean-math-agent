@@ -177,12 +177,22 @@ def part(spec, replaced):
     mu = max(sp.Integer(0), -whole.coeff_monomial(P) / 3)
     rest = sp.Poly(sp.expand(G - lam * (P**2 + 6 * P - 3 * Q) - mu * (Q**2 + 6 * Q - 3 * P)), P, Q)
     expanded = all(c >= 0 for c in rest.coeffs())
-    linear = None
+    linear, power = None, 1
     if expanded:
         if rest.coeff_monomial(P) > 0:
             linear = "P"
         elif rest.coeff_monomial(Q) > 0:
             linear = "Q"
+        else:
+            # no term c·P or c·Q (5P² + 2PQ + Q²): a pure power c·P^k, c > 0, does the same — every
+            # other monomial is ≥ 0, so G = 0 gives P^k ≤ 0
+            for k in range(2, rest.total_degree() + 1):
+                if rest.coeff_monomial(P**k) > 0:
+                    linear, power = "P", k
+                    break
+                if rest.coeff_monomial(Q**k) > 0:
+                    linear, power = "Q", k
+                    break
     return {
         "ok": True,
         "den_const": str(sp.Rational(dc)),
@@ -195,6 +205,7 @@ def part(spec, replaced):
         "rest": sparse(rest.as_expr(), (P, Q)),
         "expanded_coef": bool(expanded),
         "linear": linear,
+        "power": power,
     }
 
 

@@ -192,4 +192,14 @@ describe.skipIf(!hasSympy)("the proof written from the helper's algebra (SymPy)"
     expect(lines).toContain("    have hp0_ : p_ = 0 := le_antisymm (by linarith only [hzero_, hp_, hq_, ht1_, ht2_, pow_nonneg hp_ 2]) hp_");
     expect(lines.slice(-2)).toEqual(["  · rintro ⟨rfl, rfl, rfl⟩", "    norm_num"]);
   });
+  it("an equality case whose form has no term c·p: 5p² + 2pq + q² = 0 gives p² ≤ 0 (a session's statement)", async () => {
+    const S = "1 / (1 + a) ^ 2 + 1 / (1 + b) ^ 2 + 1 / (1 + c) ^ 2";
+    const R = "3 / 4 + 8 * (a + b + c - 3) / ((1 + a) * (1 + b) * (1 + c)) ^ 2";
+    const pl = await plan(goal(`${R} ≤ ${S} ∧ (${S} = ${R} ↔ a = 1 ∧ b = 1 ∧ c = 1)`));
+    if ("reason" in pl) throw new Error(pl.reason);
+    expect(pl.chosen[1].part).toMatchObject({ linear: "P", power: 2, expanded_coef: true });
+    const lines = script(pl).split("\n");
+    expect(lines).toContain("    have hpow_ : p_ ^ 2 = 0 := le_antisymm (by linarith only [hzero_, hp_, hq_, ht1_, ht2_, pow_nonneg hp_ 2, mul_nonneg (hp_) (hq_), pow_nonneg hq_ 2]) (pow_nonneg hp_ 2)");
+    expect(lines).toContain("    have hp0_ : p_ = 0 := (pow_eq_zero_iff (by norm_num : (2:ℕ) ≠ 0)).mp hpow_");
+  });
 });
