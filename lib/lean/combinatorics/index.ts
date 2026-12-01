@@ -27,6 +27,7 @@ import { circularScript, circularShape } from "./circular";
 import { parseLevels, rowEvalCommand, rowScript, rowShape, type RowShape } from "./rows";
 import { dualFamily, toggleEvalCommand, toggleScript, toggleShape } from "./toggle";
 import { vennScript } from "./venn";
+import { pointsEvalCommand, pointsPlan, pointsScript, readBoolRows } from "./venn-points";
 
 export type CombinatoricsMethod = "orbits" | "circular" | "rows" | "toggle" | "venn" | "finite";
 
@@ -239,6 +240,33 @@ export async function combinatoricsProof(args: {
     }
     const mark = run.save();
     const st = run.goals()[0] ? parseGoal(run.goals()[0]) : null;
+    // 3a. sets counted point by point (venn-points.ts): any number of sets up to 6, one short proof
+    const plan = st ? pointsPlan(st) : undefined;
+    if (plan) {
+      try {
+        const cmd = pointsEvalCommand(plan);
+        let values: boolean[][] | undefined = cmd === "" ? [] : undefined;
+        if (cmd) {
+          const msgs = await session.evaluate(cmd, Number(process.env.COMBINATORICS_EVAL_TIMEOUT_MS ?? 60_000));
+          if (!msgs.some((m) => m.severity === "error")) values = readBoolRows(msgs.filter((m) => m.severity === "info").map((m) => m.data), plan);
+        }
+        if (cmd === undefined) reasons.push("points: a condition that is not about memberships alone");
+        else if (!values) reasons.push("points: Lean did not evaluate the membership patterns");
+        else {
+          const r = pointsScript(plan, values);
+          if ("reason" in r) reasons.push(`points: ${r.reason}`);
+          else {
+            const p = await verify([...script, ...r.tactics].join("\n"), "venn");
+            if (p) return { proof: p, reason: "" };
+            reasons.push("points: the written proof did not verify");
+          }
+        }
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        reasons.push(`points: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+      }
+    }
+    // 3b. regions (venn.ts)
     const venn = st ? vennScript(st) : undefined;
     if (venn) {
       const p = await verify([...script, ...venn].join("\n"), "venn");
