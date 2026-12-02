@@ -1,0 +1,189 @@
+/**
+ * 在线解题 (guided solving): a problem cut into steps along one way of solving it; each step shows
+ * what to do, how to write it (a line with blanks) and, on request or after a wrong try, hints —
+ * and the next step opens only when this one is filled in correctly.
+ * Browser-safe: zod and pure functions only.
+ */
+import { z } from "zod";
+
+/** A blank in a step's line, as the writer marks it: three or more underscores. */
+export const BLANK = /_{3,}/g;
+export const blankCount = (format: string): number => format.match(BLANK)?.length ?? 0;
+
+/** Wrong tries on one step before its full writing is shown. */
+export const DEMO_AFTER = 3;
+export const HINT_LEVELS = 3;
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+export const guidedBlankSchema = z.object({
+  /** What belongs in the blank: short — a number, an expression, an equation, a name. */
+  answer: text(200),
+  /** Other ways of writing it that are just as right. */
+  accept: z.array(text(200)).max(6).nullish().transform((v) => v ?? []),
+});
+
+export const guidedStepSchema = z
+  .object({
+    /** What this step is for — never its result. */
+    goal: text(300),
+    /** The line as it is written on paper, each thing the student fills in as "____". */
+    format: text(600),
+    blanks: z.array(guidedBlankSchema).min(1).max(4),
+    /** Three levels: the direction, the method or formula, how the line starts. */
+    hints: z.array(text(400)).length(HINT_LEVELS),
+  })
+  .superRefine((s, ctx) => {
+    const n = blankCount(s.format);
+    if (n !== s.blanks.length) ctx.addIssue({ code: "custom", path: ["format"], message: `format has ${n} blank(s) "____" but blanks lists ${s.blanks.length}` });
+  });
+
+export const guidedPlanSchema = z.object({
+  /** One sentence: the way of solving the steps follow. */
+  approach: text(400),
+  steps: z.array(guidedStepSchema).min(2).max(8),
+  final_answer: text(400),
+});
+
+export type GuidedBlank = z.infer<typeof guidedBlankSchema>;
+export type GuidedStep = z.infer<typeof guidedStepSchema>;
+export type GuidedPlan = z.infer<typeof guidedPlanSchema>;
+
+export interface GuidedAttempt {
+  answers: string[];
+  correct: boolean[];
+  at: number;
+}
+
+export interface GuidedStepState {
+  attempts: GuidedAttempt[];
+  /** Hint levels shown so far (0–3). */
+  hints: number;
+  /** The full writing was shown (after DEMO_AFTER wrong tries). */
+  demo: boolean;
+  done_at?: number;
+}
+
+export interface GuidedSession {
+  id: string;
+  owner: string;
+  problem_text: string;
+  figure?: string;
+  /** Where the problem and its solution came from. */
+  source: { kind: "text" } | { kind: "session"; session_id: string };
+  /** The plan was written along a solution that was already checked (a solved session), or by the model alone. */
+  reference: "session" | "model";
+  plan: GuidedPlan;
+  /** Index of the step being worked on; = plan.steps.length when done. */
+  current: number;
+  steps: GuidedStepState[];
+  created_at: number;
+  updated_at: number;
+}
+
+/** The line with its blanks filled in. */
+export function fillFormat(format: string, values: string[]): string {
+  let i = 0;
+  return format.replace(BLANK, () => values[i++] ?? "____");
+}
+
+/** The line cut at its blanks: text, blank, text, … (always odd length, starting and ending with text). */
+export function formatParts(format: string): string[] {
+  return format.split(BLANK);
+}
+
+export const wrongTries = (s: GuidedStepState): number => s.attempts.filter((a) => a.correct.some((c) => !c)).length;
+
+/** What the student's page gets of one step. Nothing of a step not reached; an answer only once given or shown. */
+export interface GuidedStepView {
+  index: number;
+  goal: string;
+  format: string;
+  blanks: number;
+  hints: string[];
+  hints_left: number;
+  tries: number;
+  wrong: number;
+  /** The last try, to show which blanks were wrong. */
+  last?: { answers: string[]; correct: boolean[] };
+  /** The full writing, once shown. */
+  demo?: string;
+  /** A finished step: the line as accepted. */
+  done?: string;
+}
+
+export interface GuidedView {
+  id: string;
+  problem_text: string;
+  figure?: string;
+  reference: GuidedSession["reference"];
+  approach?: string;
+  total: number;
+  current: number;
+  done: boolean;
+  steps: GuidedStepView[];
+  final_answer?: string;
+  /** How it went, once done. */
+  summary?: { tries: number; hints: number; demos: number };
+  created_at: number;
+  updated_at: number;
+}
+
+export interface GuidedSummary {
+  id: string;
+  problem_text: string;
+  total: number;
+  current: number;
+  done: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+export function guidedView(s: GuidedSession): GuidedView {
+  const total = s.plan.steps.length;
+  const done = s.current >= total;
+  const steps: GuidedStepView[] = [];
+  for (let i = 0; i < Math.min(total, s.current + 1); i++) {
+    const step = s.plan.steps[i];
+    const st = s.steps[i] ?? { attempts: [], hints: 0, demo: false };
+    const last = st.attempts[st.attempts.length - 1];
+    const finished = i < s.current;
+    steps.push({
+      index: i,
+      goal: step.goal,
+      format: step.format,
+      blanks: step.blanks.length,
+      hints: step.hints.slice(0, st.hints),
+      hints_left: HINT_LEVELS - st.hints,
+      tries: st.attempts.length,
+      wrong: wrongTries(st),
+      ...(last ? { last: { answers: last.answers, correct: last.correct } } : {}),
+      ...(st.demo ? { demo: fillFormat(step.format, step.blanks.map((b) => b.answer)) } : {}),
+      ...(finished ? { done: fillFormat(step.format, last?.answers ?? step.blanks.map((b) => b.answer)) } : {}),
+    });
+  }
+  return {
+    id: s.id,
+    problem_text: s.problem_text,
+    ...(s.figure ? { figure: s.figure } : {}),
+    reference: s.reference,
+    // the approach names the method: shown once the first step is done
+    ...(s.current > 0 ? { approach: s.plan.approach } : {}),
+    total,
+    current: s.current,
+    done,
+    steps,
+    ...(done
+      ? {
+          final_answer: s.plan.final_answer,
+          summary: { tries: s.steps.reduce((n, x) => n + x.attempts.length, 0), hints: s.steps.reduce((n, x) => n + x.hints, 0), demos: s.steps.filter((x) => x.demo).length },
+        }
+      : {}),
+    created_at: s.created_at,
+    updated_at: s.updated_at,
+  };
+}
+
+export function guidedSummary(s: GuidedSession): GuidedSummary {
+  return { id: s.id, problem_text: s.problem_text.slice(0, 200), total: s.plan.steps.length, current: s.current, done: s.current >= s.plan.steps.length, created_at: s.created_at, updated_at: s.updated_at };
+}

@@ -56,6 +56,7 @@ import {
   PanelLeftClose,
   FileDown,
   ClipboardCheck,
+  ListChecks,
   FileText,
 } from "lucide-react";
 import { generationPrintHref, stashWorksheet } from "@/lib/bank/worksheet";
@@ -537,6 +538,10 @@ export default function Home() {
                   <ClipboardCheck className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">{tr("批改", "Marking")}</span>
                 </Link>
+                <Link href="/guided" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1.5")} data-testid="nav-guided">
+                  <ListChecks className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{tr("在线解题", "Guided")}</span>
+                </Link>
                 <AuthButton signedInOnly />
               </div>
             </div>
@@ -991,6 +996,17 @@ export default function Home() {
                           >
                             <ClipboardCheck className="h-3.5 w-3.5" />
                             {tr("批改学生作答", "Mark students' work")}
+                          </Link>
+                        )}
+                        {state.sessionId && (
+                          <Link
+                            href={`/guided?session=${encodeURIComponent(state.sessionId)}`}
+                            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 gap-1.5 text-xs")}
+                            title={tr("按这份解答把题目分成几步：每步给提示和书写格式，写对才进入下一步", "Work this problem step by step along this solution: hints and the line to write, the next step opens when this one is right")}
+                            data-testid="guided-from-solution"
+                          >
+                            <ListChecks className="h-3.5 w-3.5" />
+                            {tr("在线解题", "Guided solving")}
                           </Link>
                         )}
                         <Badge
