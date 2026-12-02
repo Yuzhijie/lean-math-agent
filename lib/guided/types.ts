@@ -69,10 +69,17 @@ export interface GuidedSession {
   owner: string;
   problem_text: string;
   figure?: string;
+  /** The problem's pictures: a bank question's images, a generated question's drawn figure. */
+  images?: { bank_id: string; asset: string; caption?: string }[];
+  svg?: string;
   /** Where the problem and its solution came from. */
-  source: { kind: "text" } | { kind: "session"; session_id: string };
-  /** The plan was written along a solution that was already checked (a solved session), or by the model alone. */
-  reference: "session" | "model";
+  source:
+    | { kind: "text" }
+    | { kind: "session"; session_id: string }
+    | { kind: "bank"; bank_id: string; item_id: string }
+    | { kind: "candidate"; bank_id: string; generation_id: string; candidate_id: string };
+  /** The plan was written along an answer that was there already (a solved session's, the bank's), or by the model alone. */
+  reference: "session" | "bank" | "model";
   plan: GuidedPlan;
   /** Index of the step being worked on; = plan.steps.length when done. */
   current: number;
@@ -116,6 +123,8 @@ export interface GuidedView {
   id: string;
   problem_text: string;
   figure?: string;
+  images?: GuidedSession["images"];
+  svg?: string;
   reference: GuidedSession["reference"];
   approach?: string;
   total: number;
@@ -166,6 +175,8 @@ export function guidedView(s: GuidedSession): GuidedView {
     id: s.id,
     problem_text: s.problem_text,
     ...(s.figure ? { figure: s.figure } : {}),
+    ...(s.images?.length ? { images: s.images } : {}),
+    ...(s.svg ? { svg: s.svg } : {}),
     reference: s.reference,
     // the approach names the method: shown once the first step is done
     ...(s.current > 0 ? { approach: s.plan.approach } : {}),

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, FileDown, Image as ImageIcon, Loader2, Minus, RefreshCw, Sparkles, X, XCircle } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ListChecks, ChevronDown, ChevronRight, FileDown, Image as ImageIcon, Loader2, Minus, RefreshCw, Sparkles, X, XCircle } from "lucide-react";
 import { generationPrintHref } from "@/lib/bank/worksheet";
 import { MAX_TEMPLATE_RUNS, templateRuns, type TemplateRun } from "@/lib/bank/template-runs";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -395,6 +395,14 @@ function CandidateCard({
   onAdopted: (g: Generation) => void;
   onUse: () => void;
 }) {
+  const router = useRouter();
+  // an adopted candidate is a bank question; the others are worked from the generation
+  const onGuided = () =>
+    router.push(
+      c.adopted_item_id
+        ? `/guided?bank=${encodeURIComponent(bankId)}&item=${encodeURIComponent(c.adopted_item_id)}`
+        : `/guided?bank=${encodeURIComponent(bankId)}&gen=${encodeURIComponent(generationId)}&cand=${encodeURIComponent(c.id)}`,
+    );
   const { tr } = useI18n();
   const [showSolution, setShowSolution] = useState(false);
   const [showChecks, setShowChecks] = useState(!c.passed);
@@ -540,6 +548,12 @@ function CandidateCard({
           <ArrowRight className="h-3.5 w-3.5" />
           {tr("使用此题", "Use this problem")}
         </Button>
+        {onGuided && (
+          <Button size="sm" variant="ghost" className="gap-1.5" onClick={onGuided} data-testid="candidate-guided">
+            <ListChecks className="h-3.5 w-3.5" />
+            {tr("在线解题", "Guided solving")}
+          </Button>
+        )}
       </div>
       {!c.passed && !c.adopted_item_id && (
         <p className="text-xs text-warning">{tr("未通过检查：采纳后将标记为“未校验”。", "This candidate failed a check: adopting it marks it as \"unchecked\".")}</p>

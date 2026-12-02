@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStep, normalizeEntry, programVerdict } from "@/lib/guided/check";
 import { createGuided, nextHint, removeGuided, submitStep, viewGuided, listGuided } from "@/lib/guided/service";
 import { guidedOf } from "@/lib/guided/store";
+import { addItems, createBank, putGeneration } from "@/lib/bank/store";
 import { blankCount, fillFormat, formatParts, guidedPlanSchema, type GuidedPlan } from "@/lib/guided/types";
 import { planUserMessage, type PlanInput } from "@/lib/guided/plan";
 
@@ -22,17 +23,21 @@ let dir: string;
 let clock = 1000;
 const now = () => ++clock;
 const judge = vi.fn(async (req: { blanks: { entered: string }[] }) => req.blanks.map((b) => b.entered.includes("140")));
-const deps = { getSession: async () => undefined, plan: vi.fn(async (_: PlanInput) => PLAN), judge, now };
+const describeFigures = vi.fn(async (_: { figures: { asset: string }[] }) => ({ description: "一条 480 千米的线段，两端各有一辆车" }));
+const deps = { getSession: async () => undefined, describeFigures, plan: vi.fn(async (_: PlanInput) => PLAN), judge, now };
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "guided-"));
   process.env.GUIDED_STORE_PATH = dir;
+  process.env.BANK_STORE_PATH = path.join(dir, "banks");
+  describeFigures.mockClear();
   judge.mockClear();
   deps.plan.mockClear();
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   delete process.env.GUIDED_STORE_PATH;
+  delete process.env.BANK_STORE_PATH;
 });
 
 describe("a step's line", () => {
@@ -178,6 +183,43 @@ describe("a guided session", () => {
     expect(deps.plan.mock.calls[0][0]).toMatchObject({ problem: "480 千米，60 和 80，几小时相遇？", figure: "一条线段" });
     await expect(createGuided("u1", { session_id: "nope" }, deps)).rejects.toMatchObject({ status: 404 });
     await expect(createGuided("u1", {}, deps)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("starts from a bank question: stem and options, the bank's answer and solution, its pictures", async () => {
+    const bankId = createBank("u1", { name: "b" }).id;
+    const [choice, plain] = addItems("u1", bankId, [
+      { fields: { stem: "两车几小时后相遇？", type: "multiple_choice", options: ["3", "24/7", "4", "6"], answer: "B", solution: "60x + 80x = 480", knowledge_points: [], tags: [], images: [{ asset: "fig1.png", caption: "线段图" }] }, origin: "imported" },
+      { fields: { stem: "1 + 1 = ?", type: "other", knowledge_points: [], tags: [], images: [] }, origin: "imported" },
+    ]);
+    const v = await createGuided("u1", { bank_id: bankId, item_id: choice.id }, deps);
+    expect(v.problem_text).toBe("两车几小时后相遇？\nA. 3\nB. 24/7\nC. 4\nD. 6");
+    expect(v.reference).toBe("bank");
+    expect(v.images).toEqual([{ bank_id: bankId, asset: "fig1.png", caption: "线段图" }]);
+    expect(describeFigures).toHaveBeenCalledTimes(1);
+    expect(deps.plan.mock.calls[0][0]).toEqual({ problem: v.problem_text, figure: "线段图\n一条 480 千米的线段，两端各有一辆车", solution: "60x + 80x = 480", answer: "B" });
+    expect(guidedOf("u1", v.id).source).toEqual({ kind: "bank", bank_id: bankId, item_id: choice.id });
+    // a question without an answer: the model solves it, and the page says so
+    const w = await createGuided("u1", { bank_id: bankId, item_id: plain.id }, deps);
+    expect(w.reference).toBe("model");
+    expect(describeFigures).toHaveBeenCalledTimes(1);
+    // someone else's bank, an unknown question
+    await expect(createGuided("u2", { bank_id: bankId, item_id: choice.id }, deps)).rejects.toMatchObject({ status: 404 });
+    await expect(createGuided("u1", { bank_id: bankId, item_id: "nope" }, deps)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("starts from a generated candidate with its drawn figure", async () => {
+    const bankId = createBank("u1", { name: "b" }).id;
+    const ok = { ok: true, detail: "" };
+    const g = putGeneration("u1", bankId, {
+      template: {},
+      template_label: "t",
+      mode: "same_type",
+      requested: 1,
+      candidates: [{ id: "c1", stem: "相距 480 千米，几小时相遇？", type: "numeric", answer: "24/7", hints: [], knowledge_points: [], checks: { format: ok, answer: ok, novelty: ok, fit: ok }, figure: { spec: {}, svg: "<svg/>", description: "一条线段", source: "program", verified: true }, passed: true }],
+    } as never);
+    const v = await createGuided("u1", { bank_id: bankId, generation_id: g.id, candidate_id: "c1" }, deps);
+    expect(v).toMatchObject({ problem_text: "相距 480 千米，几小时相遇？", svg: "<svg/>", figure: "一条线段", reference: "bank" });
+    await expect(createGuided("u1", { bank_id: bankId, generation_id: g.id, candidate_id: "c9" }, deps)).rejects.toMatchObject({ status: 404 });
   });
 
   it("says so when the problem could not be cut into steps", async () => {

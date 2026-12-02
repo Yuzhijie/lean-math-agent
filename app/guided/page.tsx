@@ -15,7 +15,8 @@ import { LocaleSwitcher } from "../components/LocaleSwitcher";
 import { AuthButton } from "../components/AuthButton";
 import { MathText } from "../components/MathText";
 import { api, errMsg } from "../components/bank/api";
-import { ErrorNote } from "../components/bank/ui";
+import { ErrorNote, assetUrl } from "../components/bank/ui";
+import { QuestionFigure } from "../components/QuestionFigure";
 
 export default function GuidedPage() {
   return (
@@ -39,6 +40,12 @@ function Guided() {
   const params = useSearchParams();
   const id = params.get("id");
   const fromSession = params.get("session");
+  // a bank question (?bank=&item=) or a generated candidate (?bank=&gen=&cand=) to start from
+  const bank = params.get("bank");
+  const fromBank: Record<string, string> | null =
+    bank && params.get("item") ? { bank_id: bank, item_id: params.get("item")! } : bank && params.get("gen") && params.get("cand") ? { bank_id: bank, generation_id: params.get("gen")!, candidate_id: params.get("cand")! } : null;
+  const startFrom: Record<string, string> | null = fromSession ? { session_id: fromSession } : fromBank;
+  const startKey = startFrom ? JSON.stringify(startFrom) : "";
   const [list, setList] = useState<GuidedSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -119,7 +126,7 @@ function Guided() {
         </aside>
 
         <section className="min-w-0">
-          {id ? <SessionPane key={id} id={id} onChanged={refresh} onDeleted={() => (refresh(), router.replace("/guided"))} /> : <NewPane fromSession={fromSession} initial={params.get("problem") ?? ""} onCreated={open} />}
+          {id ? <SessionPane key={id} id={id} onChanged={refresh} onDeleted={() => (refresh(), router.replace("/guided"))} /> : <NewPane key={startKey} startFrom={startFrom} initial={params.get("problem") ?? ""} onCreated={open} />}
         </section>
       </main>
     </div>
@@ -127,7 +134,7 @@ function Guided() {
 }
 
 /** The new-problem box: typed, or read from a photo; or started straight from a solved problem (?session=). */
-function NewPane({ fromSession, initial, onCreated }: { fromSession: string | null; initial: string; onCreated: (id: string) => void }) {
+function NewPane({ startFrom, initial, onCreated }: { startFrom: Record<string, string> | null; initial: string; onCreated: (id: string) => void }) {
   const { tr } = useI18n();
   const [text, setText] = useState(initial);
   const [figure, setFigure] = useState("");
@@ -152,10 +159,10 @@ function NewPane({ fromSession, initial, onCreated }: { fromSession: string | nu
   );
 
   useEffect(() => {
-    if (!fromSession || started.current) return;
+    if (!startFrom || started.current) return;
     started.current = true;
-    void create({ session_id: fromSession });
-  }, [fromSession, create]);
+    void create(startFrom);
+  }, [startFrom, create]);
 
   const readImage = async (file: File) => {
     setBusy("image");
@@ -283,7 +290,20 @@ function SessionPane({ id, onChanged, onDeleted }: { id: string; onChanged: () =
         <div className="mt-2 text-[15px] leading-relaxed">
           <MathText text={view.problem_text} />
         </div>
-        {view.figure && <p className="mt-2 text-xs text-muted-foreground">{tr("图形：", "Figure: ")}{view.figure}</p>}
+        {view.images && view.images.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-3" data-testid="guided-images">
+            {view.images.map((im) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={im.asset} src={assetUrl(im.bank_id, im.asset)} alt={im.caption ?? tr("题目图形", "Figure")} className="max-h-72 max-w-full rounded-md border border-border/60 bg-white" />
+            ))}
+          </div>
+        )}
+        {view.svg && (
+          <div className="mt-3">
+            <QuestionFigure svg={view.svg} />
+          </div>
+        )}
+        {view.figure && !view.svg && !view.images?.length && <p className="mt-2 text-xs text-muted-foreground">{tr("图形：", "Figure: ")}{view.figure}</p>}
         <div className="mt-3 flex gap-1" aria-hidden>
           {Array.from({ length: view.total }, (_, i) => (
             <span key={i} className={cn("h-1.5 flex-1 rounded-full", i < view.current ? "bg-emerald-500" : i === view.current ? "bg-primary" : "bg-muted")} />

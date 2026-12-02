@@ -6,10 +6,10 @@
  * - a hint can also be asked for (one level at a time, three levels).
  * The answers and the steps not yet reached never leave the server (guidedView).
  */
-import { BankError } from "../bank/store";
+import { BankError, getBank, getGeneration, getItem } from "../bank/store";
 import { chatJson } from "../llm/client";
 import { lt } from "../llm/output-locale";
-import { solutionText } from "../grading/reference";
+import { bankProblemText, solutionText } from "../grading/reference";
 import { answerCandidates } from "../pipeline/lean-attempt";
 import type { Session } from "../types";
 import { checkStep, JUDGE_SYSTEM, judgeReplySchema, judgeUserMessage, type BlankJudge } from "./check";
@@ -22,6 +22,8 @@ export const MAX_ENTRY_CHARS = 300;
 
 export interface GuidedDeps {
   getSession: (id: string) => Promise<Session | undefined>;
+  /** A bank question's images read into words (the plan's writer cannot see them); undefined when they were not read. */
+  describeFigures: (args: { owner: string; problemText: string; figures: { bank_id: string; asset: string }[] }) => Promise<{ description?: string; note?: string }>;
   plan: (input: PlanInput) => Promise<GuidedPlan>;
   judge: BlankJudge;
   now: () => number;
@@ -36,16 +38,52 @@ export const listGuided = (owner: string): GuidedSummary[] => guidedList(owner).
 export const viewGuided = (owner: string, id: string): GuidedView => guidedView(guidedOf(owner, id));
 export const removeGuided = (owner: string, id: string): void => deleteGuided(owner, id);
 
-/** A new session: the problem as typed (or read from a photo by the page), or a solved session's problem with its solution. */
-export async function createGuided(owner: string, body: { problem_text?: unknown; figure?: unknown; session_id?: unknown }, deps: Pick<GuidedDeps, "getSession" | "plan" | "now">): Promise<GuidedView> {
+/**
+ * A new session: the problem as typed (or read from a photo by the page), a solved session's
+ * problem with its solution, a bank question ({bank_id, item_id}: stem + options, its answer and
+ * solution, its images — shown on the page and read into words for the plan's writer) or a
+ * generated candidate ({bank_id, generation_id, candidate_id}: likewise, with its drawn figure).
+ */
+export async function createGuided(
+  owner: string,
+  body: { problem_text?: unknown; figure?: unknown; session_id?: unknown; bank_id?: unknown; item_id?: unknown; generation_id?: unknown; candidate_id?: unknown },
+  deps: Pick<GuidedDeps, "getSession" | "plan" | "now" | "describeFigures">,
+): Promise<GuidedView> {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   let problem = str(body.problem_text);
   let figure = str(body.figure);
   let solution: string | undefined;
   let answer: string | undefined;
   let source: GuidedSession["source"] = { kind: "text" };
+  let reference: GuidedSession["reference"] = "model";
+  let images: GuidedSession["images"];
+  let svg: string | undefined;
   const sessionId = str(body.session_id);
-  if (sessionId) {
+  const bankId = str(body.bank_id);
+  if (bankId && str(body.item_id)) {
+    const item = getItem(owner, bankId, str(body.item_id));
+    problem = bankProblemText(item);
+    images = item.images.map((i) => ({ bank_id: bankId, asset: i.asset, ...(i.caption ? { caption: i.caption } : {}) }));
+    const captions = item.images.map((i) => i.caption).filter(Boolean).join("; ");
+    let read: string | undefined;
+    if (images.length) read = (await deps.describeFigures({ owner, problemText: problem, figures: images })).description;
+    figure = [captions, read].filter(Boolean).join("\n");
+    answer = item.answer?.trim() || undefined;
+    solution = item.solution?.trim() || undefined;
+    source = { kind: "bank", bank_id: bankId, item_id: item.id };
+    if (answer || solution) reference = "bank";
+  } else if (bankId && str(body.generation_id) && str(body.candidate_id)) {
+    if (!getBank(owner, bankId)) throw new BankError("bank not found", 404);
+    const c = getGeneration(owner, bankId, str(body.generation_id)).candidates.find((x) => x.id === str(body.candidate_id));
+    if (!c) throw new BankError(lt("没有找到这道候选题", "Candidate not found"), 404);
+    problem = bankProblemText(c);
+    figure = c.figure?.description ?? "";
+    svg = c.figure?.svg;
+    answer = c.answer.trim() || undefined;
+    solution = c.solution?.trim() || undefined;
+    source = { kind: "candidate", bank_id: bankId, generation_id: str(body.generation_id), candidate_id: c.id };
+    if (answer || solution) reference = "bank";
+  } else if (sessionId) {
     const s = await deps.getSession(sessionId);
     if (!s) throw new BankError(lt("没有找到这道已求解的题", "Solved problem not found"), 404);
     problem = problem || s.problem_text;
@@ -53,6 +91,7 @@ export async function createGuided(owner: string, body: { problem_text?: unknown
     solution = solutionText(s.nl_solution);
     answer = answerCandidates(s)[0];
     source = { kind: "session", session_id: s.id };
+    if (solution || answer) reference = "session";
   }
   if (!problem) throw new BankError(lt("请填写题目", "Enter the problem"), 400);
   if (problem.length > MAX_PROBLEM_CHARS) throw new BankError(lt("题目太长", "The problem is too long"), 400);
@@ -69,8 +108,10 @@ export async function createGuided(owner: string, body: { problem_text?: unknown
     owner,
     problem_text: problem,
     ...(figure ? { figure } : {}),
+    ...(images?.length ? { images } : {}),
+    ...(svg ? { svg } : {}),
     source,
-    reference: solution || answer ? "session" : "model",
+    reference,
     plan,
     current: 0,
     steps: plan.steps.map(() => ({ attempts: [], hints: 0, demo: false })),
@@ -133,5 +174,6 @@ export function nextHint(owner: string, id: string, now: () => number): GuidedVi
 
 export const defaultDeps = async (): Promise<GuidedDeps> => {
   const { getSessionForRequest } = await import("../session-access");
-  return { getSession: getSessionForRequest, plan: writePlan, judge: modelJudge, now: Date.now };
+  const { describeProblemFigures } = await import("../bank/problem-figures");
+  return { getSession: getSessionForRequest, describeFigures: describeProblemFigures, plan: writePlan, judge: modelJudge, now: Date.now };
 };

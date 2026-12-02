@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ClipboardCheck, ExternalLink, FileText, ImageIcon, Plus, Save, Trash2, X } from "lucide-react";
+import { ArrowRight, ClipboardCheck, ListChecks, ExternalLink, FileText, ImageIcon, Plus, Save, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -331,6 +331,17 @@ export function ItemEditor({ bankId, item, detail, categories, onSaved, onDelete
         >
           <ClipboardCheck className="h-3.5 w-3.5" />
           {tr("批改作答", "Mark students' work")}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="gap-1.5"
+          title={tr("把这道题按解题思路分成几步：每步给提示和书写格式，写对才进入下一步", "Work this question step by step: hints and the line to write, the next step opens when this one is right")}
+          onClick={() => router.push(`/guided?bank=${encodeURIComponent(bankId)}&item=${encodeURIComponent(item.id)}`)}
+          data-testid="item-guided"
+        >
+          <ListChecks className="h-3.5 w-3.5" />
+          {tr("在线解题", "Guided solving")}
         </Button>
         <Button size="sm" variant="ghost" className="ml-auto gap-1.5 text-destructive hover:text-destructive" onClick={() => setConfirmDelete(true)}>
           <Trash2 className="h-3.5 w-3.5" />
