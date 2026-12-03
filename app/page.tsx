@@ -195,6 +195,35 @@ export default function Home() {
     dispatch({ type: "SET_PROBLEM_FIGURES", figures: figure?.description ? { refs: [], text, description: figure.description } : null });
     setUsedFigure(figure ?? null);
   };
+  // 在线解题 for the problem in the box: a question used unchanged from a bank generation goes with its answer and
+  // solution (by its ids); anything else as its text with the figure the box shows.
+  const [guidedBusy, setGuidedBusy] = useState(false);
+  const [guidedError, setGuidedError] = useState<string | null>(null);
+  const startGuided = async () => {
+    const text = problemText.trim();
+    if (!text || guidedBusy) return;
+    setGuidedBusy(true);
+    setGuidedError(null);
+    try {
+      const figures = state.problemFigures && state.problemFigures.text === problemText ? state.problemFigures : null;
+      const body =
+        problemSource && problemSource.text === problemText
+          ? { bank_id: problemSource.bankId, generation_id: problemSource.genId, candidate_id: problemSource.candId }
+          : {
+              problem_text: text,
+              ...(figures?.description || usedFigure?.description ? { figure: figures?.description || usedFigure?.description } : {}),
+              ...(figures?.refs.length ? { figures: figures.refs } : {}),
+              ...(usedFigure?.fallbackSvg ? { svg: usedFigure.fallbackSvg } : {}),
+            };
+      const res = await fetch("/api/guided", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = (await res.json().catch(() => ({}))) as { session?: { id: string }; error?: string };
+      if (!res.ok || !data.session) throw new Error(data.error ?? tr("没能把这道题分成步骤", "Could not cut this problem into steps"));
+      window.location.assign(`/guided?id=${encodeURIComponent(data.session.id)}`);
+    } catch (e) {
+      setGuidedError(e instanceof Error ? e.message : String(e));
+      setGuidedBusy(false);
+    }
+  };
   // The text the current solution belongs to (the solution is only printed with that problem).
   const solvedTextRef = useRef<string | null>(null);
   useEffect(() => {
@@ -835,6 +864,26 @@ export default function Home() {
                     <span tabIndex={-1} className="inline-flex">
                       <Button
                         variant="outline"
+                        onClick={() => void startGuided()}
+                        disabled={!!busy || readingImage || guidedBusy || !problemText.trim()}
+                        loading={guidedBusy}
+                        className="gap-1.5"
+                        data-testid="guided-button"
+                      >
+                        <ListChecks className="h-3.5 w-3.5" />
+                        {guidedBusy ? tr("正在分步…", "Preparing the steps…") : tr("在线解题", "Guided solving")}
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-xs">
+                    {tr("不直接给答案：把这道题按解题思路分成几步，每一步给提示和书写格式，写对才进入下一步，最后一步写出最终答案。分步通常需要半分钟到两分钟。", "No answer up front: the problem is cut into steps along one way of solving it; each gives hints and the line to write, the next opens when this one is right, and the last states the final answer. Preparing the steps usually takes half a minute to two.")}
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={-1} className="inline-flex">
+                      <Button
+                        variant="outline"
                         onClick={() => void enumerate()}
                         disabled={!!busy || readingImage || !problemText.trim()}
                         loading={busy === "enumerate"}
@@ -874,6 +923,11 @@ export default function Home() {
                   }}
                 />
               </div>
+              {guidedError && (
+                <p className="text-sm text-destructive" role="alert" data-testid="guided-error">
+                  {guidedError}
+                </p>
+              )}
               <p className="sr-only" id="solve-help">
                 {tr("一键求解：自动判断题型，直接给出完整解答。", "Solve: works out the kind of problem and gives one complete solution.")}
               </p>

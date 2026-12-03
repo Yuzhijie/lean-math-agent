@@ -7,15 +7,16 @@
  * The answers and the steps not yet reached never leave the server (guidedView).
  */
 import { BankError, getBank, getGeneration, getItem } from "../bank/store";
+import { sanitizeSvg } from "../figure/visual";
 import { chatJson } from "../llm/client";
 import { lt } from "../llm/output-locale";
 import { bankProblemText, solutionText } from "../grading/reference";
 import { answerCandidates } from "../pipeline/lean-attempt";
 import type { Session } from "../types";
-import { checkStep, JUDGE_SYSTEM, judgeReplySchema, judgeUserMessage, type BlankJudge } from "./check";
+import { checkStep, JUDGE_SYSTEM, judgeReplySchema, judgeUserMessage, normalizeEntry, programVerdict, type BlankJudge } from "./check";
 import { writePlan, type PlanInput } from "./plan";
 import { deleteGuided, guidedList, guidedOf, newGuidedId, putGuided } from "./store";
-import { DEMO_AFTER, HINT_LEVELS, guidedSummary, guidedView, wrongTries, type GuidedPlan, type GuidedSession, type GuidedSummary, type GuidedView } from "./types";
+import { DEMO_AFTER, HINT_LEVELS, fillFormat, guidedSummary, guidedView, wrongTries, type GuidedPlan, type GuidedSession, type GuidedSummary, type GuidedView } from "./types";
 
 export const MAX_PROBLEM_CHARS = 6000;
 export const MAX_ENTRY_CHARS = 300;
@@ -46,7 +47,7 @@ export const removeGuided = (owner: string, id: string): void => deleteGuided(ow
  */
 export async function createGuided(
   owner: string,
-  body: { problem_text?: unknown; figure?: unknown; session_id?: unknown; bank_id?: unknown; item_id?: unknown; generation_id?: unknown; candidate_id?: unknown },
+  body: { problem_text?: unknown; figure?: unknown; figures?: unknown; svg?: unknown; session_id?: unknown; bank_id?: unknown; item_id?: unknown; generation_id?: unknown; candidate_id?: unknown },
   deps: Pick<GuidedDeps, "getSession" | "plan" | "now" | "describeFigures">,
 ): Promise<GuidedView> {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -93,6 +94,21 @@ export async function createGuided(
     source = { kind: "session", session_id: s.id };
     if (solution || answer) reference = "session";
   }
+  if (source.kind === "text") {
+    // the problem in the solver's box: a used bank question's images (read into words here), a generated question's drawing
+    const refs = (Array.isArray(body.figures) ? body.figures : [])
+      .map((f) => (f && typeof f === "object" ? { bank_id: str((f as { bank_id?: unknown }).bank_id), asset: str((f as { asset?: unknown }).asset) } : { bank_id: "", asset: "" }))
+      .filter((f) => f.bank_id && f.asset)
+      .slice(0, 6);
+    if (problem && refs.length) {
+      for (const id of new Set(refs.map((f) => f.bank_id))) getBank(owner, id);
+      images = refs;
+      const read = (await deps.describeFigures({ owner, problemText: problem, figures: refs })).description;
+      figure = [figure, read].filter(Boolean).join("\n");
+    }
+    const drawn = str(body.svg);
+    if (drawn && drawn.length <= 200_000) svg = sanitizeSvg(drawn) ?? undefined;
+  }
   if (!problem) throw new BankError(lt("请填写题目", "Enter the problem"), 400);
   if (problem.length > MAX_PROBLEM_CHARS) throw new BankError(lt("题目太长", "The problem is too long"), 400);
   let plan: GuidedPlan;
@@ -102,6 +118,7 @@ export async function createGuided(
     if (e instanceof BankError) throw e;
     throw new BankError(lt(`没能把这道题分成步骤：${(e as Error).message}`.slice(0, 300), `Could not cut this problem into steps: ${(e as Error).message}`.slice(0, 300)), 502);
   }
+  plan = withFinalAnswerStep(plan, problem);
   const at = deps.now();
   const doc: GuidedSession = {
     id: newGuidedId(),
@@ -119,6 +136,53 @@ export async function createGuided(
     updated_at: at,
   };
   return guidedView(putGuided(doc));
+}
+
+/** The answer as it is typed into a blank: no `$`, no \boxed, the usual LaTeX fractions and signs as plain text. */
+export function plainAnswer(answer: string): string {
+  return answer
+    .replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2")
+    .replace(/\\boxed\{([^{}]*)\}/g, "$1")
+    .replace(/\\times/g, "×")
+    .replace(/\\div/g, "÷")
+    .replace(/\\(?:left|right|,|;|!)/g, "")
+    .replace(/\\text\{([^{}]*)\}/g, "$1")
+    .replace(/\$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The last step must give the final answer (the owner, 2026-12-03: a plan had ended on its last
+ * computation and the answer only appeared on the closing card). When no blank of the last step
+ * is the final answer, a closing step is added: the answer sentence with the answer as its blank.
+ */
+export function withFinalAnswerStep(plan: GuidedPlan, problem: string): GuidedPlan {
+  const final = plainAnswer(plan.final_answer);
+  if (!final) return plan;
+  const last = plan.steps[plan.steps.length - 1];
+  const key = normalizeEntry(final);
+  // given: the last line, filled in, holds the whole answer (value and unit) — "答：24/7 小时后相遇。", "x = 24/7" for 24/7.
+  // A long answer sentence is not asked for again word by word: there a blank with its value is enough.
+  const line = normalizeEntry(fillFormat(last.format, last.blanks.map((x) => x.answer)));
+  const given = line.includes(key) || (final.length > 40 && last.blanks.some((b) => programVerdict(final, b) === true));
+  if (given) return plan;
+  const zh = /[\u4e00-\u9fff]/.test(problem);
+  const raw = plan.final_answer.trim();
+  return {
+    ...plan,
+    steps: [
+      ...plan.steps,
+      {
+        goal: zh ? "写出最终答案" : "State the final answer",
+        format: zh ? "答：____" : "Answer: ____",
+        blanks: [{ answer: final, accept: raw !== final ? [raw] : [] }],
+        hints: zh
+          ? ["回到题目，看它最后问的是什么。", "把前面求出的结果按题目要求的形式写出来，需要单位时带上单位。", "答句只写题目所问的那个结果，不用再写过程。"]
+          : ["Go back to the problem: what exactly does it ask for?", "Write the result you found in the form the problem asks for, with its unit where one is needed.", "The answer line holds only the result asked for, not the working."],
+      },
+    ],
+  };
 }
 
 export interface StepResult {

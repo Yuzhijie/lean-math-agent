@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStep, normalizeEntry, programVerdict } from "@/lib/guided/check";
-import { createGuided, nextHint, removeGuided, submitStep, viewGuided, listGuided } from "@/lib/guided/service";
+import { createGuided, nextHint, plainAnswer, removeGuided, submitStep, viewGuided, listGuided, withFinalAnswerStep } from "@/lib/guided/service";
 import { guidedOf } from "@/lib/guided/store";
 import { addItems, createBank, putGeneration } from "@/lib/bank/store";
 import { blankCount, fillFormat, formatParts, guidedPlanSchema, type GuidedPlan } from "@/lib/guided/types";
@@ -224,6 +224,53 @@ describe("a guided session", () => {
 
   it("says so when the problem could not be cut into steps", async () => {
     await expect(createGuided("u1", { problem_text: "1 + 1 = ?" }, { ...deps, plan: async () => Promise.reject(new Error("Invalid LLM JSON")) })).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("the last step gives the final answer", () => {
+  it("leaves a plan alone whose last line already holds the answer", () => {
+    expect(withFinalAnswerStep(PLAN, "几小时后相遇？")).toBe(PLAN);
+    const eq = { ...PLAN, steps: [PLAN.steps[0], PLAN.steps[1]], final_answer: "24/7" };
+    expect(withFinalAnswerStep(eq, "几小时后相遇？")).toBe(eq);
+    // the value without what the problem asks it in is not the answer line yet
+    expect(withFinalAnswerStep({ ...eq, final_answer: "24/7 小时" }, "几小时后相遇？").steps).toHaveLength(3);
+  });
+
+  it("adds the answer line to a plan that ends on a computation", async () => {
+    const cut = { ...PLAN, steps: [PLAN.steps[0], { ...PLAN.steps[1], format: "合并同类项，得 ____", blanks: [{ answer: "140x = 480", accept: [] }] }], final_answer: "$\\boxed{\\dfrac{24}{7}}$ 小时" };
+    const full = withFinalAnswerStep(cut, "甲、乙两车几小时后相遇？");
+    expect(full.steps).toHaveLength(3);
+    expect(full.steps[2]).toMatchObject({ goal: "写出最终答案", format: "答：____", blanks: [{ answer: "24/7 小时", accept: ["$\\boxed{\\dfrac{24}{7}}$ 小时"] }] });
+    expect(full.steps[2].hints.join(" ")).not.toContain("24");
+    expect(withFinalAnswerStep(cut, "After how many hours do they meet?").steps[2].format).toBe("Answer: ____");
+    // through the service: the session has the extra step, and it is the last thing asked
+    const v = await createGuided("u1", { problem_text: "甲、乙两车几小时后相遇？" }, { ...deps, plan: async () => cut });
+    expect(v.total).toBe(3);
+    await submitStep("u1", v.id, { step: 0, answers: ["x", "60x+80x=480"] }, deps);
+    const r = await submitStep("u1", v.id, { step: 1, answers: ["140x = 480"] }, deps);
+    expect(r.view.done).toBe(false);
+    expect(r.view.steps[2]).toMatchObject({ goal: "写出最终答案", format: "答：____" });
+    const end = await submitStep("u1", v.id, { step: 2, answers: ["24/7 小时"] }, deps);
+    expect(end.view.done).toBe(true);
+  });
+
+  it("writes an answer as it is typed", () => {
+    expect(plainAnswer("$\\boxed{508}$")).toBe("508");
+    expect(plainAnswer("$x = \\frac{3}{4}$")).toBe("x = 3/4");
+    expect(plainAnswer("B")).toBe("B");
+  });
+});
+
+describe("the problem in the solver's box", () => {
+  it("takes its figure along: a description, a used bank question's images, a drawn figure", async () => {
+    const bankId = createBank("u1", { name: "b" }).id;
+    const v = await createGuided("u1", { problem_text: "图中有几个三角形？", figure: "一个大三角形", figures: [{ bank_id: bankId, asset: "a.png" }, { nope: 1 }], svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>x</script><rect width="5" height="5"/></svg>' }, deps);
+    expect(v.images).toEqual([{ bank_id: bankId, asset: "a.png" }]);
+    expect(v.figure).toBe("一个大三角形\n一条 480 千米的线段，两端各有一辆车");
+    expect(v.svg).toContain("<rect");
+    expect(v.svg).not.toContain("script");
+    // images of a bank that is not the caller's
+    await expect(createGuided("u2", { problem_text: "p", figures: [{ bank_id: bankId, asset: "a.png" }] }, deps)).rejects.toMatchObject({ status: 404 });
   });
 });
 

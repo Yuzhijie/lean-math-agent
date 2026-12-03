@@ -24,7 +24,7 @@ Cut ONE way of solving the problem into 2–8 steps, in the order a model answer
 - "blanks": one entry per "____", in order: "answer" = exactly what belongs there, short, as the student would type it on a keyboard (plain text maths such as 60x + 80x = 480, 3/4, x = 5, 12 cm; no LaTeX commands, no $), and "accept" = other spellings that are equally right (another order, an equivalent form), at most 6.
 - "hints": exactly three, each more specific: (1) the direction to look in, (2) the method, relation or formula to use, (3) how the line starts or a partly filled version. No hint states a blank's full answer.
 
-Rules: every step must follow from the ones before it; a blank's answer must be determined by the problem and the earlier steps (never a free choice such as the name of a variable — fix such choices in the line itself); the last step states the final answer in the form the problem asks for. "approach": one sentence naming the way of solving. "final_answer": the answer alone.
+Rules: every step must follow from the ones before it; a blank's answer must be determined by the problem and the earlier steps (never a free choice such as the name of a variable — fix such choices in the line itself); the LAST step must be the answer line: it gives the final answer in the form the problem asks for (with its unit; for a multiple-choice question the letter of the option), and that answer is one of its blanks — never end on an intermediate computation. "approach": one sentence naming the way of solving. "final_answer": the answer alone.
 
 Return JSON only: {"approach":"…","steps":[{"goal":"…","format":"…","blanks":[{"answer":"…","accept":["…"]}],"hints":["…","…","…"]}],"final_answer":"…"}`;
 
