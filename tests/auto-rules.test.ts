@@ -70,6 +70,15 @@ describe("rule table", () => {
     expect(wrapped[0]).toMatchObject({ tactic: "constructor", rule: "constructor" });
   });
 
+  it("cards of finite types behind lets: the lets and the cards written out, then arithmetic", () => {
+    const st = parseGoal("pieces : ℕ → Finset (Fin 4 ⊕ Fin 8 × Fin (n - 2)) := fun n => Finset.univ\ncount : ℕ → ℕ := fun n => (pieces n).card + 1\nn : ℕ\nh : 2 ≤ n\n⊢ count n = 2026 ↔ n = 508")!;
+    const mine = finisherEntries(st).filter((e) => e.rule === "type-cards").map((e) => e.tactic);
+    expect(mine[0]).toBe("(simp only [pieces, count, Finset.card_univ, Fintype.card_sum, Fintype.card_prod, Fintype.card_fin, Fintype.card_bool, Fintype.card_option, Fintype.card_unit, Nat.card_eq_fintype_card]; omega)");
+    expect(mine).toContain("(simp; omega)");
+    // nothing about a finite type's size: not offered
+    expect(finisherEntries(parseGoal("s : Finset ℕ\nh : s.card = 3\n⊢ s.card + 1 = 4")!).some((e) => e.rule === "type-cards")).toBe(false);
+  });
+
   it("a new strategy is one registered rule, placed before another or at the end of its kind", () => {
     registerRule({ id: "my-ring", kind: "finisher", doc: "ring_nf then linarith", tactics: (g) => (g.rel === "=" ? ["(ring_nf; linarith)"] : []) }, { before: "equation" });
     registerRule({ id: "late", kind: "finisher", doc: "something last", tactics: () => ["tauto"] });

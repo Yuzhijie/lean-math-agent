@@ -146,7 +146,7 @@ describe("the reading form", () => {
     expect(flips).toBeGreaterThan(40);
     expect(primes).toBeGreaterThan(150);
     // the list itself is nearly all written that way already: the reading form changes little that works today
-    expect(fixture.cases.filter((c) => readingForm(normalizeTheoremType(c.type)).changed).map((c) => c.id)).toEqual(["s-hammer-04", "ind-t17", "ind-t19", "comb-points-five-odd", "comb-points-five-odd-wrong", "comb-rows-7-ge", "ineq-sym-session", "ineq-sq-forall", "order-wolstenholme-dvd3"]);
+    expect(fixture.cases.filter((c) => readingForm(normalizeTheoremType(c.type)).changed).map((c) => c.id)).toEqual(["s-hammer-04", "s-hammer-07", "s-hammer-24", "ind-t17", "ind-t19", "comb-points-five-odd", "comb-points-five-odd-wrong", "auto-cards-juan", "auto-cards-juan-wrong", "comb-rows-7-ge", "ineq-sym-session", "ineq-sq-forall", "order-wolstenholme-dvd3"]);
   });
 });
 
@@ -178,5 +178,28 @@ describe("back to the statement as written", () => {
     // a universe written `Type*` cannot be restated inside a proof
     expect(bridgeBody(readingForm("(α : Type*) (s : Finset α) : s.card ≥ 0"), "  simp\n")).toBeUndefined();
     expect(unindent("  a\n    b\n")).toBe("a\n  b");
+  });
+});
+
+describe("lets nothing uses", () => {
+  it("leaves out a head let no later let and not the body names, again once one is gone", async () => {
+    const { dropUnusedLets, readingForm } = await import("@/lib/lean/reading-form");
+    const t = ": (let Point := ℝ × ℝ; let Arc : Point → Set Point := fun c => {p | p = c}; let pieces := fun n : ℕ => (Finset.univ : Finset (Fin 4 ⊕ Fin n)); let count := fun n : ℕ => (pieces n).card + 1; count 6 = 11)";
+    expect(dropUnusedLets(t)).toBe(": (let pieces := fun n : ℕ => (Finset.univ : Finset (Fin 4 ⊕ Fin n)); let count := fun n : ℕ => (pieces n).card + 1; count 6 = 11)");
+    expect(readingForm(t).changed).toBe(true);
+    expect(readingForm(t).type).not.toContain("ℝ");
+    expect(dropUnusedLets(": (let a := 1; let b := 2; 3 = 3)")).toBe(": 3 = 3");
+  });
+
+  it("keeps what is used, what may act unnamed, and a statement that is no let chain", async () => {
+    const { dropUnusedLets } = await import("@/lib/lean/reading-form");
+    const used = ": (let f := fun n : ℕ => n + 1; f 2 = 3)";
+    expect(dropUnusedLets(used)).toBe(used);
+    const inst = ": (let inst : DecidableEq α := Classical.decEq α; let _h := 1; (s ∩ t).card = 0)";
+    expect(dropUnusedLets(inst)).toBe(inst);
+    // a member after a dot is not the let's name
+    expect(dropUnusedLets(": (let card := 3; s.card = 2)")).toBe(": s.card = 2");
+    const plain = "(n : ℕ) (h : 0 < n) : n ≥ 1";
+    expect(dropUnusedLets(plain)).toBe(plain);
   });
 });

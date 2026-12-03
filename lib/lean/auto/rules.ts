@@ -120,6 +120,15 @@ export const BUILTIN_RULES: Rule[] = [
     if (!lets.length || g.target === "False" || !g.rel || !/^[≤<≥>]$/.test(g.rel) || !lets.some((v) => new RegExp(`(^|[^\\w'])${esc(v)}($|[^\\w'])`).test(g.target))) return [];
     return [`(simp only [${lets.join(", ")}]; gcongr)`, `(simp only [${lets.join(", ")}]; gcongr <;> linarith)`];
   }),
+  fin("type-cards", "a goal about the number of elements of finite types (Finset.univ.card, Fintype.card over Fin, sums, products), possibly behind `let`s: the cards written out, then linear arithmetic", (g) => {
+    // a session: the regions of a chain of n loops as (pieces).card − (points).card + 1 over Fin 4 ⊕ (Fin 8 × Fin (n − 2)) …, = 2026 ↔ n = 508 — every tactic alone failed: the lets hide the cards from simp, and what simp leaves needs omega
+    const lets = g.st.hyps.filter((h) => h.value !== undefined);
+    const text = [g.target, ...lets.map((h) => h.value)].join(" ");
+    if (g.target === "False" || !/\.card\b|Fintype\.card|Nat\.card/.test(text) || !/Finset\.univ|Fintype\.card|Nat\.card/.test(text)) return [];
+    const names = lets.flatMap((h) => h.names).filter((v) => !isInaccessible(v));
+    const cards = "Finset.card_univ, Fintype.card_sum, Fintype.card_prod, Fintype.card_fin, Fintype.card_bool, Fintype.card_option, Fintype.card_unit, Nat.card_eq_fintype_card";
+    return [`(simp only [${[...names, cards].join(", ")}]; omega)`, `(simp only [${[...names, cards].join(", ")}]; norm_num)`, "(simp; omega)"];
+  }),
   // ── school statements (school.ts): each fires only on its own shape ──
   fin("roots", "an equation in x ⊢ x = r₁ ∨ x = r₂ …: the product of the (x − rᵢ) is 0 (school.ts)", (g) => rootsFinishers(g.st)),
   fin("solution-pairs", "⊢ (x = a ∧ y = b) ∨ (x = c ∧ y = d): the first unknown's values as roots, the others by linarith (school.ts)", (g) => solutionPairsFinishers(g.st)),

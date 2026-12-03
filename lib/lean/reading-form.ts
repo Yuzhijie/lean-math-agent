@@ -11,7 +11,11 @@
  *      `x₁` → `x_1`, `h₀` → `h_0`);
  *   2. a bound in a binder that points the other way is written out
  *      (`∀ x > a, P` → `∀ x, a < x → P`; `∃ x ≥ a, P` → `∃ x, a ≤ x ∧ P`);
- *   3. every `≥` and `>` whose two sides can be told from the text is turned round into `≤`, `<`.
+ *   3. every `≥` and `>` whose two sides can be told from the text is turned round into `≤`, `<`;
+ *   4. a `let` at the head of the statement that nothing after it uses is left out (a model's
+ *      formalization often keeps the figure it started from — `let Point := ℝ × ℝ; let Semicircle
+ *      := …` — and then states the count without it: the statement was read as coordinate
+ *      geometry for that ℝ × ℝ, and the provers for what it does say were never tried).
  *
  * Each step keeps the meaning (renaming a bound name; what the binder notation unfolds to; `a ≥ b`
  * is by definition `b ≤ a`). Nothing here is trusted, though: a proof found for the reading form
@@ -21,6 +25,7 @@
  *
  * Pure text; no Lean, no model.
  */
+import { splitLets } from "./combinatorics/lets";
 import { splitTopLevelColon } from "./statement-prop";
 import { boundNames, closing, GREEK, ID_CONT, ID_START, identifiers, OPEN, renameBound, topIndexOf } from "./statement-text";
 
@@ -373,6 +378,34 @@ export function comparisonsLeft(text: string): string {
   return t.replaceAll(KEPT_GE, "≥").replaceAll(KEPT_GT, ">");
 }
 
+// ── 4. lets nothing uses ────────────────────────────────────────────────
+
+/**
+ * The statement without the head `let`s that nothing after them names (again once one is gone:
+ * a let used only by an unused let goes too). Kept as written: a statement that is not a let
+ * chain, and a let that may act without being named — an instance (`let _ : …`, a name starting
+ * with `inst` or `_`, a class as its type). Lean has the last word in any case: the proof is
+ * checked against the statement as written.
+ */
+export function dropUnusedLets(theoremType: string): string {
+  const split = splitLets(theoremType);
+  if (!split) return theoremType;
+  let lets = split.lets;
+  const names = (text: string) => new Set(identifiers(text).filter((t) => t.id).map((t) => t.text));
+  for (;;) {
+    const keep = lets.filter((l, i) => {
+      if (/^(_|inst)/.test(l.name) || (l.type && /^(Decidable|Fintype|Inhabited|Nonempty|Fact)\b/.test(l.type))) return true;
+      const after = [...lets.slice(i + 1).map((x) => `${x.type ?? ""} ${x.value}`), split.body].join(" ; ");
+      return names(after).has(l.name);
+    });
+    if (keep.length === lets.length) break;
+    lets = keep;
+  }
+  if (lets.length === split.lets.length) return theoremType;
+  if (!lets.length) return `: ${split.body}`;
+  return `: (${lets.map((l) => `let ${l.name}${l.type ? ` : ${l.type}` : ""} := ${l.value}; `).join("")}${split.body})`;
+}
+
 // ── the reading form ────────────────────────────────────────────────────
 
 const cache = new Map<string, ReadingForm>();
@@ -386,7 +419,7 @@ export function readingForm(theoremType: string): ReadingForm {
   let form: ReadingForm;
   try {
     const plain = plainNames(theoremType);
-    const type = comparisonsLeft(expandBinderBounds(plain.type));
+    const type = dropUnusedLets(comparisonsLeft(expandBinderBounds(plain.type)));
     form = { type, changed: type !== theoremType, names: plain.names };
   } catch {
     form = { type: theoremType, changed: false, names: new Map() }; // text this cannot read: as written
