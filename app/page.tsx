@@ -206,8 +206,11 @@ export default function Home() {
     setGuidedError(null);
     try {
       const figures = state.problemFigures && state.problemFigures.text === problemText ? state.problemFigures : null;
-      const body =
-        problemSource && problemSource.text === problemText
+      // a problem already solved here: the steps follow that solution (its answer was cross-checked)
+      const solved = state.sessionId && state.nlSolution && state.problemText === problemText ? state.sessionId : null;
+      const body = solved
+        ? { session_id: solved }
+        : problemSource && problemSource.text === problemText
           ? { bank_id: problemSource.bankId, generation_id: problemSource.genId, candidate_id: problemSource.candId }
           : {
               problem_text: text,
@@ -1050,17 +1053,6 @@ export default function Home() {
                           >
                             <ClipboardCheck className="h-3.5 w-3.5" />
                             {tr("批改学生作答", "Mark students' work")}
-                          </Link>
-                        )}
-                        {state.sessionId && (
-                          <Link
-                            href={`/guided?session=${encodeURIComponent(state.sessionId)}`}
-                            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-7 gap-1.5 text-xs")}
-                            title={tr("按这份解答把题目分成几步：每步给提示和书写格式，写对才进入下一步", "Work this problem step by step along this solution: hints and the line to write, the next step opens when this one is right")}
-                            data-testid="guided-from-solution"
-                          >
-                            <ListChecks className="h-3.5 w-3.5" />
-                            {tr("在线解题", "Guided solving")}
                           </Link>
                         )}
                         <Badge
