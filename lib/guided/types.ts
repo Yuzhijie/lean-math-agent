@@ -62,6 +62,16 @@ export interface GuidedStepState {
   /** The full writing was shown (after DEMO_AFTER wrong tries). */
   demo: boolean;
   done_at?: number;
+  /** 助教: what the teaching assistant said about this step, once asked for. */
+  tutor?: GuidedTutor;
+}
+
+/** 助教 for one step: the background knowledge, how to work the step out, and an example with other numbers — never a blank's answer. */
+export interface GuidedTutor {
+  background: string;
+  guidance: string[];
+  example?: string;
+  at: number;
 }
 
 export interface GuidedSession {
@@ -125,6 +135,8 @@ export interface GuidedStepView {
   last?: { answers: string[]; correct: boolean[] };
   /** The full writing, once shown. */
   demo?: string;
+  /** 助教's words for this step, once asked for. */
+  tutor?: Omit<GuidedTutor, "at">;
   /** A finished step: the line as accepted. */
   done?: string;
 }
@@ -143,7 +155,7 @@ export interface GuidedView {
   steps: GuidedStepView[];
   final_answer?: string;
   /** How it went, once done. */
-  summary?: { tries: number; hints: number; demos: number };
+  summary?: { tries: number; hints: number; demos: number; tutors: number };
   created_at: number;
   updated_at: number;
 }
@@ -177,6 +189,7 @@ export function guidedView(s: GuidedSession): GuidedView {
       tries: st.attempts.length,
       wrong: wrongTries(st),
       ...(last ? { last: { answers: last.answers, correct: last.correct } } : {}),
+      ...(st.tutor ? { tutor: { background: st.tutor.background, guidance: st.tutor.guidance, ...(st.tutor.example ? { example: st.tutor.example } : {}) } } : {}),
       ...(st.demo ? { demo: fillFormat(step.format, step.blanks.map((b) => b.answer)) } : {}),
       ...(finished ? { done: fillFormat(step.format, last?.answers ?? step.blanks.map((b) => b.answer)) } : {}),
     });
@@ -197,7 +210,7 @@ export function guidedView(s: GuidedSession): GuidedView {
     ...(done
       ? {
           final_answer: s.plan.final_answer,
-          summary: { tries: s.steps.reduce((n, x) => n + x.attempts.length, 0), hints: s.steps.reduce((n, x) => n + x.hints, 0), demos: s.steps.filter((x) => x.demo).length },
+          summary: { tries: s.steps.reduce((n, x) => n + x.attempts.length, 0), hints: s.steps.reduce((n, x) => n + x.hints, 0), demos: s.steps.filter((x) => x.demo).length, tutors: s.steps.filter((x) => x.tutor).length },
         }
       : {}),
     created_at: s.created_at,

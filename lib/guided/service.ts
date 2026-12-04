@@ -15,8 +15,9 @@ import { answerCandidates } from "../pipeline/lean-attempt";
 import type { Session } from "../types";
 import { checkStep, JUDGE_SYSTEM, judgeReplySchema, judgeUserMessage, normalizeEntry, programVerdict, type BlankJudge } from "./check";
 import { writePlan, type PlanInput } from "./plan";
+import { finishedLine, writeTutor, type TutorWriter } from "./tutor";
 import { deleteGuided, guidedList, guidedOf, newGuidedId, putGuided } from "./store";
-import { DEMO_AFTER, HINT_LEVELS, fillFormat, guidedSummary, guidedView, wrongTries, type GuidedPlan, type GuidedSession, type GuidedSummary, type GuidedView } from "./types";
+import { DEMO_AFTER, HINT_LEVELS, fillFormat, guidedSummary, guidedView, wrongTries, type GuidedPlan, type GuidedSession, type GuidedTutor, type GuidedSummary, type GuidedView } from "./types";
 
 export const MAX_PROBLEM_CHARS = 6000;
 export const MAX_ENTRY_CHARS = 300;
@@ -26,6 +27,7 @@ export interface GuidedDeps {
   /** A bank question's images read into words (the plan's writer cannot see them); undefined when they were not read. */
   describeFigures: (args: { owner: string; problemText: string; figures: { bank_id: string; asset: string }[] }) => Promise<{ description?: string; note?: string }>;
   plan: (input: PlanInput) => Promise<GuidedPlan>;
+  tutor: TutorWriter;
   judge: BlankJudge;
   now: () => number;
 }
@@ -236,8 +238,44 @@ export function nextHint(owner: string, id: string, now: () => number): GuidedVi
   return guidedView(putGuided(s));
 }
 
+/**
+ * 助教 for a step the student has reached (the current one, or a finished one to read again): the
+ * background knowledge and the detailed guidance, written once and kept — a second request returns
+ * what is stored. The steps not reached yet are refused: their lines are not the student's to see.
+ */
+export async function askTutor(owner: string, id: string, body: { step?: unknown }, deps: Pick<GuidedDeps, "tutor" | "now">): Promise<GuidedView> {
+  const s = guidedOf(owner, id);
+  const total = s.plan.steps.length;
+  const index = typeof body.step === "number" && Number.isInteger(body.step) ? body.step : Math.min(s.current, total - 1);
+  if (index < 0 || index >= total || index > s.current) throw new BankError(lt("还没有做到这一步", "This step has not been reached yet"), 400);
+  if (s.steps[index].tutor) return guidedView(s);
+  const step = s.plan.steps[index];
+  let written: Omit<GuidedTutor, "at">;
+  try {
+    written = await deps.tutor({
+      problem: s.problem_text,
+      ...(s.figure ? { figure: s.figure } : {}),
+      approach: s.plan.approach,
+      done: s.plan.steps.slice(0, index).map((st, i) => finishedLine(st, s.steps[i].attempts[s.steps[i].attempts.length - 1]?.answers)),
+      step,
+      tries: s.steps[index].attempts.map((a) => a.answers),
+    });
+  } catch (e) {
+    if (e instanceof BankError) throw e;
+    throw new BankError(lt("助教暂时没能准备好这一步的讲解，请再点一次", "The assistant could not prepare this step just now; ask again"), 502);
+  }
+  // the session as it is now: a try or a hint made while the assistant was writing is kept
+  const now = guidedOf(owner, id);
+  if (!now.steps[index].tutor) {
+    now.steps[index].tutor = { ...written, at: deps.now() };
+    now.updated_at = deps.now();
+    putGuided(now);
+  }
+  return guidedView(now);
+}
+
 export const defaultDeps = async (): Promise<GuidedDeps> => {
   const { getSessionForRequest } = await import("../session-access");
   const { describeProblemFigures } = await import("../bank/problem-figures");
-  return { getSession: getSessionForRequest, describeFigures: describeProblemFigures, plan: writePlan, judge: modelJudge, now: Date.now };
+  return { getSession: getSessionForRequest, describeFigures: describeProblemFigures, plan: writePlan, tutor: writeTutor, judge: modelJudge, now: Date.now };
 };

@@ -3,7 +3,7 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Camera, Check, CheckCircle2, ClipboardCheck, Lightbulb, ListChecks, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, CheckCircle2, ChevronDown, ClipboardCheck, GraduationCap, Lightbulb, ListChecks, Loader2, Plus, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -327,6 +327,7 @@ function SessionPane({ id, onChanged, onDeleted }: { id: string; onChanged: () =
             <div className="mt-1 text-[15px]">
               <MathText text={s.done} />
             </div>
+            <TutorBlock id={id} step={s} onUpdate={update} onError={setError} compact />
           </div>
         ) : (
           <CurrentStep key={s.index} id={id} step={s} onUpdate={update} onError={setError} />
@@ -346,8 +347,8 @@ function SessionPane({ id, onChanged, onDeleted }: { id: string; onChanged: () =
           {view.summary && (
             <p className="mt-2 text-xs text-muted-foreground">
               {tr(
-                `共 ${view.total} 步，提交 ${view.summary.tries} 次，用了 ${view.summary.hints} 条提示${view.summary.demos ? `，其中 ${view.summary.demos} 步看了示范` : ""}。`,
-                `${view.total} steps, ${view.summary.tries} tries, ${view.summary.hints} hints${view.summary.demos ? `, ${view.summary.demos} step(s) with the full line shown` : ""}.`,
+                `共 ${view.total} 步，提交 ${view.summary.tries} 次，用了 ${view.summary.hints} 条提示${view.summary.tutors ? `，${view.summary.tutors} 步请了助教` : ""}${view.summary.demos ? `，其中 ${view.summary.demos} 步看了示范` : ""}。`,
+                `${view.total} steps, ${view.summary.tries} tries, ${view.summary.hints} hints${view.summary.tutors ? `, the assistant on ${view.summary.tutors} step(s)` : ""}${view.summary.demos ? `, ${view.summary.demos} step(s) with the full line shown` : ""}.`,
               )}
             </p>
           )}
@@ -471,6 +472,8 @@ function CurrentStep({ id, step, onUpdate, onError }: { id: string; step: Guided
         </div>
       )}
 
+      <TutorPanel step={step} />
+
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button onClick={() => void submit()} disabled={busy !== null || values.every((v) => !v.trim())} className="gap-1.5" data-testid="guided-submit">
           {busy === "check" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
@@ -480,8 +483,103 @@ function CurrentStep({ id, step, onUpdate, onError }: { id: string; step: Guided
           {busy === "hint" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lightbulb className="h-4 w-4" />}
           {step.hints_left === 0 ? tr("提示已全部给出", "No more hints") : tr(`给我提示（还有 ${step.hints_left} 条）`, `Hint (${step.hints_left} left)`)}
         </Button>
+        <TutorButton id={id} step={step} onUpdate={onUpdate} onError={onError} disabled={busy !== null} />
         <span className="text-xs text-muted-foreground">{tr("数学式直接用键盘写，例如 60x + 80x = 480、3/4、x^2", "Type maths plainly, e.g. 60x + 80x = 480, 3/4, x^2")}</span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * 助教 — the teaching assistant's button for one step: asks the server for the step's background
+ * knowledge and detailed guidance (written once, then kept), and shows or hides it afterwards.
+ */
+function TutorButton({ id, step, onUpdate, onError, disabled, open, onToggle }: { id: string; step: GuidedStepView; onUpdate: (v: GuidedView) => void; onError: (m: string | null) => void; disabled?: boolean; open?: boolean; onToggle?: () => void }) {
+  const { tr } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const ask = async () => {
+    if (step.tutor) return onToggle?.();
+    setBusy(true);
+    onError(null);
+    try {
+      const r = await api<{ session: GuidedView }>(url(id, "/tutor"), { method: "POST", json: { step: step.index } });
+      onUpdate(r.session);
+    } catch (e) {
+      onError(errMsg(e, tr("助教暂时没能准备好，请再点一次", "The assistant is not ready; ask again")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  // on the current step the panel is always open once written: the button then only says so
+  const written = !!step.tutor && !onToggle;
+  return (
+    <Button
+      variant="outline"
+      size={onToggle ? "sm" : "default"}
+      onClick={() => void ask()}
+      disabled={disabled || busy || written}
+      className={cn("gap-1.5", onToggle && "h-7 text-xs")}
+      title={tr("助教讲解这一步用到的背景知识，并一步一步指导怎么做（不直接给出要填的内容）", "The assistant explains the background of this step and walks you through it (without giving what goes in the blanks)")}
+      data-testid="guided-tutor"
+    >
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GraduationCap className="h-4 w-4" />}
+      {busy ? tr("助教正在准备…", "The assistant is preparing…") : written ? tr("助教已讲解", "Assistant shown") : step.tutor ? (open ? tr("收起助教", "Hide assistant") : tr("看助教讲解", "Show assistant")) : tr("助教", "Assistant")}
+      {onToggle && step.tutor && <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />}
+    </Button>
+  );
+}
+
+/** What the assistant said about a step: background knowledge, the guidance in order, an example with other numbers. */
+function TutorPanel({ step }: { step: GuidedStepView }) {
+  const { tr } = useI18n();
+  const t = step.tutor;
+  if (!t) return null;
+  return (
+    <div className="mt-3 rounded-md border border-violet-500/40 bg-violet-500/5 px-3 py-3 text-sm" data-testid="guided-tutor-panel">
+      <p className="flex items-center gap-1.5 text-xs font-medium text-violet-600 dark:text-violet-300">
+        <GraduationCap className="h-4 w-4" />
+        {tr("助教 · 背景知识", "Assistant · Background")}
+      </p>
+      <div className="mt-1.5 whitespace-pre-line leading-relaxed">
+        <MathText text={t.background} />
+      </div>
+      <p className="mt-3 text-xs font-medium text-violet-600 dark:text-violet-300">{tr("这一步怎么做", "How to do this step")}</p>
+      <ol className="mt-1.5 list-decimal space-y-1.5 pl-5 leading-relaxed">
+        {t.guidance.map((g, i) => (
+          <li key={i}>
+            <MathText text={g} />
+          </li>
+        ))}
+      </ol>
+      {t.example && (
+        <>
+          <p className="mt-3 text-xs font-medium text-violet-600 dark:text-violet-300">{tr("类似的例子（数字不同）", "A similar example (other numbers)")}</p>
+          <div className="mt-1.5 whitespace-pre-line leading-relaxed">
+            <MathText text={t.example} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A finished step's assistant: the small button under its line, and the panel when opened. */
+function TutorBlock({ id, step, onUpdate, onError }: { id: string; step: GuidedStepView; onUpdate: (v: GuidedView) => void; onError: (m: string | null) => void; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-2">
+      <TutorButton
+        id={id}
+        step={step}
+        onUpdate={(v) => {
+          setOpen(true);
+          onUpdate(v);
+        }}
+        onError={onError}
+        open={open}
+        onToggle={() => setOpen((o) => !o)}
+      />
+      {open && <TutorPanel step={step} />}
     </div>
   );
 }

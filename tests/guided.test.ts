@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkStep, normalizeEntry, programVerdict } from "@/lib/guided/check";
-import { createGuided, nextHint, plainAnswer, removeGuided, submitStep, viewGuided, listGuided, withFinalAnswerStep } from "@/lib/guided/service";
+import { askTutor, createGuided, nextHint, plainAnswer, removeGuided, submitStep, viewGuided, listGuided, withFinalAnswerStep } from "@/lib/guided/service";
 import { guidedOf } from "@/lib/guided/store";
 import { addItems, createBank, putGeneration } from "@/lib/bank/store";
 import { blankCount, fillFormat, formatParts, guidedPlanSchema, type GuidedPlan } from "@/lib/guided/types";
 import { planUserMessage, type PlanInput } from "@/lib/guided/plan";
+import { redactAnswers, tutorUserMessage, withoutAnswers, type TutorInput } from "@/lib/guided/tutor";
 
 const PLAN: GuidedPlan = guidedPlanSchema.parse({
   approach: "相遇问题：两车路程之和等于全程，列方程求时间。",
@@ -24,13 +25,15 @@ let clock = 1000;
 const now = () => ++clock;
 const judge = vi.fn(async (req: { blanks: { entered: string }[] }) => req.blanks.map((b) => b.entered.includes("140")));
 const describeFigures = vi.fn(async (_: { figures: { asset: string }[] }) => ({ description: "一条 480 千米的线段，两端各有一辆车" }));
-const deps = { getSession: async () => undefined, describeFigures, plan: vi.fn(async (_: PlanInput) => PLAN), judge, now };
+const tutor = vi.fn(async (_: TutorInput) => ({ background: "相遇问题里，两车走的路程加起来等于两地的距离。", guidance: ["先设时间为未知数。", "分别写出两车的路程。", "相加等于全程。"], example: "相距 100 千米，速度 20 和 30：$20t + 30t = 100$。" }));
+const deps = { getSession: async () => undefined, describeFigures, tutor, plan: vi.fn(async (_: PlanInput) => PLAN), judge, now };
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "guided-"));
   process.env.GUIDED_STORE_PATH = dir;
   process.env.BANK_STORE_PATH = path.join(dir, "banks");
   describeFigures.mockClear();
+  tutor.mockClear();
   judge.mockClear();
   deps.plan.mockClear();
 });
@@ -154,7 +157,7 @@ describe("a guided session", () => {
     const end = await submitStep("u1", v.id, { step: 2, answers: ["24/7"] }, deps);
     expect(end.view.done).toBe(true);
     expect(end.view.final_answer).toBe("24/7 小时");
-    expect(end.view.summary).toEqual({ tries: 4, hints: 1, demos: 0 });
+    expect(end.view.summary).toEqual({ tries: 4, hints: 1, demos: 0, tutors: 0 });
     await expect(submitStep("u1", v.id, { answers: ["1"] }, deps)).rejects.toThrow(/做完|finished/);
     expect(listGuided("u1")[0]).toMatchObject({ id: v.id, done: true, total: 3 });
   });
@@ -233,6 +236,63 @@ describe("a guided session", () => {
 
   it("says so when the problem could not be cut into steps", async () => {
     await expect(createGuided("u1", { problem_text: "1 + 1 = ?" }, { ...deps, plan: async () => Promise.reject(new Error("Invalid LLM JSON")) })).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe("the teaching assistant", () => {
+  const start = () => createGuided("u1", { problem_text: "甲、乙两车相距 480 千米，相向而行，几小时后相遇？" }, deps);
+
+  it("explains the current step once, with what the student has tried, and keeps it", async () => {
+    const v = await start();
+    expect(v.steps[0].tutor).toBeUndefined();
+    await submitStep("u1", v.id, { step: 0, answers: ["x", "60x = 480"] }, deps);
+    const t = await askTutor("u1", v.id, {}, deps);
+    expect(t.steps[0].tutor).toEqual({ background: "相遇问题里，两车走的路程加起来等于两地的距离。", guidance: ["先设时间为未知数。", "分别写出两车的路程。", "相加等于全程。"], example: "相距 100 千米，速度 20 和 30：$20t + 30t = 100$。" });
+    expect(tutor.mock.calls[0][0]).toMatchObject({ approach: PLAN.approach, done: [], tries: [["x", "60x = 480"]] });
+    expect(tutor.mock.calls[0][0].step.goal).toBe("设未知数，并根据题意列出方程");
+    // asked again: what is stored, no second call
+    await askTutor("u1", v.id, { step: 0 }, deps);
+    expect(tutor).toHaveBeenCalledTimes(1);
+    // the try made before is still there
+    expect(guidedOf("u1", v.id).steps[0].attempts).toHaveLength(1);
+  });
+
+  it("is there for a finished step too, with the lines before it, but not for a step not reached", async () => {
+    const v = await start();
+    await expect(askTutor("u1", v.id, { step: 1 }, deps)).rejects.toMatchObject({ status: 400 });
+    await submitStep("u1", v.id, { step: 0, answers: ["x", "60x+80x=480"] }, deps);
+    await askTutor("u1", v.id, { step: 1 }, deps);
+    expect(tutor.mock.calls[0][0].done).toEqual(["解：设 x 小时后相遇，依题意得 60x+80x=480"]);
+    const back = await askTutor("u1", v.id, { step: 0 }, deps);
+    expect(back.steps[0].tutor).toBeDefined();
+    expect(back.steps[0].done).toBeDefined();
+    await expect(askTutor("u2", v.id, {}, deps)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("counts in the closing summary, and a failure says to ask again", async () => {
+    const v = await start();
+    await expect(askTutor("u1", v.id, {}, { ...deps, tutor: async () => Promise.reject(new Error("down")) })).rejects.toMatchObject({ status: 502 });
+    await askTutor("u1", v.id, {}, deps);
+    await submitStep("u1", v.id, { step: 0, answers: ["x", "60x+80x=480"] }, deps);
+    await submitStep("u1", v.id, { step: 1, answers: ["24/7"] }, deps);
+    const end = await submitStep("u1", v.id, { step: 2, answers: ["24/7"] }, deps);
+    expect(end.view.summary).toEqual({ tries: 3, hints: 0, demos: 0, tutors: 1 });
+  });
+
+  it("is told the answers only to keep them back, and the program takes out one that slips through", () => {
+    const step = PLAN.steps[0];
+    const msg = tutorUserMessage({ problem: "P", approach: "A", done: [], step, tries: [["x", ""]] });
+    expect(msg).toContain("which you must NOT reveal: (1) x; (2) 60x + 80x = 480");
+    expect(msg).toContain("[x | —]");
+    const known = "甲车每小时 60 千米，乙车每小时 80 千米，相距 480 千米";
+    const r = redactAnswers("所以方程是 $60x+80x=480$，也可以写成 60x + 80x = 480。注意 480 是全程。", step, known);
+    expect(r).toEqual({ text: "所以方程是 $□$，也可以写成 □。注意 480 是全程。", redacted: 2 });
+    // a short answer (x) and numbers the problem itself gives are left alone; a number is never cut out of a longer one
+    expect(redactAnswers("设 x 为时间，全程 480。", step, known).redacted).toBe(0);
+    const num = { ...PLAN.steps[1], blanks: [{ answer: "120", accept: [] }] };
+    expect(redactAnswers("共 120 种，而不是 1200 或 0.120。", num, "").text).toBe("共 □ 种，而不是 1200 或 0.120。");
+    const w = withoutAnswers({ background: "b", guidance: ["得到 120。", "检查"], example: "例：120" }, num, "");
+    expect(w).toEqual({ tutor: { background: "b", guidance: ["得到 □。", "检查"], example: "例：□" }, redacted: 2 });
   });
 });
 
