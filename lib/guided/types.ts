@@ -88,10 +88,20 @@ export interface GuidedSession {
   updated_at: number;
 }
 
-/** The line with its blanks filled in. */
+/**
+ * The line with its blanks filled in. A value set right against a formula's `$` gets a space
+ * between: "$|A_i\\cap A_j|=$12" is not read as a formula followed by 12 — a `$` before a digit
+ * is taken for a price (lib/math-segments.ts), the formulas of the whole line then pair up wrongly
+ * and the page shows the line's source (the owner, 2026-12-04, on a finished step).
+ */
 export function fillFormat(format: string, values: string[]): string {
   let i = 0;
-  return format.replace(BLANK, () => values[i++] ?? "____");
+  return format.replace(BLANK, (blank: string, at: number) => {
+    const v = values[i++] ?? "____";
+    const before = format[at - 1] === "$" ? " " : "";
+    const after = format[at + blank.length] === "$" ? " " : "";
+    return `${before}${v}${after}`;
+  });
 }
 
 /** The line cut at its blanks: text, blank, text, … (always odd length, starting and ending with text). */

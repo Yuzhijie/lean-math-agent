@@ -47,6 +47,15 @@ describe("a step's line", () => {
     expect(fillFormat("设 ____ 为 x，得 ____", ["时间", "3x = 6"])).toBe("设 时间 为 x，得 3x = 6");
   });
 
+  it("keeps a filled value off a formula's dollar sign, so the line still renders", async () => {
+    const { splitMathSegments } = await import("@/lib/math-segments");
+    const line = fillFormat("若 $j=i+1$，则 $|A_i\\cap A_j|=$____；若 $j\\ge i+2$，则 $|A_i\\cap A_j|=$____；故 $\\sum|A_i\\cap A_j|=$____。", ["12", "24", "108"]);
+    expect(line).toContain("$|A_i\\cap A_j|=$ 12；");
+    const math = splitMathSegments(line).filter((x) => x.kind !== "text").map((x) => x.content);
+    expect(math).toEqual(["j=i+1", "|A_i\\cap A_j|=", "j\\ge i+2", "|A_i\\cap A_j|=", "\\sum|A_i\\cap A_j|="]);
+    expect(fillFormat("共 ____$\\text{种}$", ["14"])).toBe("共 14 $\\text{种}$");
+  });
+
   it("refuses a plan whose line and listed blanks do not match", () => {
     const bad = { ...PLAN, steps: [{ ...PLAN.steps[0], format: "解：设 x，依题意得 ____" }, PLAN.steps[1]] };
     expect(guidedPlanSchema.safeParse(bad).success).toBe(false);
