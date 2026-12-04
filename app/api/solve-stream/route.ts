@@ -262,7 +262,7 @@ async function handleComputational(
   emit({
     stage: "computing",
     type: "progress",
-    detail: lt(`答案: ${computeResult.answer} (≈${computeResult.answer_decimal}) [${computeResult.cross_validated ? "交叉验证通过" : "单一方法"}]`, `Answer: ${computeResult.answer} (≈${computeResult.answer_decimal}) [${computeResult.cross_validated ? "cross-validated" : "single method"}]`),
+    detail: lt(computeProgressZh(computeResult), computeProgressEn(computeResult)),
   });
   for (const check of computeResult.checks ?? []) emit({ stage: "computing", type: "progress", detail: `⚠️ ${check}` });
 
@@ -578,4 +578,5 @@ async function handleTheorem(
 }
 
 // Server messages and model output follow the UI language (lib/llm/output-locale.ts).
+import { computeProgressEn, computeProgressZh } from "@/lib/compute/progress-line";
 export const POST = withRequestLocale(handlePOST);

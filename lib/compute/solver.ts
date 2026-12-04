@@ -103,16 +103,14 @@ export async function solveComputational(args: {
       method_results: methodResults,
     };
   } else {
-    // SymPy available but no methods produced results
-    validation = {
-      methods_agree: false,
-      final_answer: "",
-      final_answer_decimal: NaN,
-      confidence: 0,
-      max_discrepancy: Infinity,
-      method_results: [],
-    };
+    // SymPy is there but no method produced a result (a count of solutions, a problem that is not
+    // "solve these equations"): the model solves it, as it does when SymPy is unavailable. The run
+    // used to go on with an empty answer — "答案:  (≈N/A)" in the progress, "≈NaN" in the
+    // explainer's and the solution writer's prompts, a solved session without a computed answer.
+    validation = await llmFallbackSolve(args.problemText, setup);
   }
+  // an answer nothing computed: said so with the result
+  const modelOnly = methodResults.length === 0;
 
   // Step 3b: exact program checks. A question the program can settle (smallest n with
   // a^n ≡ 1 mod m, …) gets the program's answer, whatever the methods above said.
@@ -147,6 +145,16 @@ export async function solveComputational(args: {
   // Step 4: Generate explanation
   let steps = await generateExplanation(args.problemText, setup, validation, programNote);
 
+  // Still no answer (the model's solve failed too): the one the explanation arrives at, when it boxes one.
+  if (!validation.final_answer) {
+    const derived = boxedAnswer(steps);
+    if (derived) {
+      const d = parseFloat(derived);
+      const result: MethodResult = { method_name: "explanation", target_value: derived, target_decimal: isNaN(d) ? NaN : d };
+      validation = { ...validation, final_answer: derived, final_answer_decimal: isNaN(d) ? NaN : d, confidence: 0.3, method_results: [result] };
+    }
+  }
+
   // Step 5: the explanation re-derives the answer; when it ends with a different one and no
   // program check settled it, an independent careful check decides between the two.
   const explained = boxedAnswer(steps);
@@ -168,6 +176,14 @@ export async function solveComputational(args: {
     }
   }
 
+  if (modelOnly && !programNote) {
+    checks.push(
+      validation.final_answer
+        ? lt("计算引擎没有解出这道题（它不是一组可直接求解的方程），答案由模型推导得出，未经程序验算", "The computation engine did not solve this problem (it is not a set of equations to solve directly); the answer was derived by the model and not checked by the program")
+        : lt("计算引擎和模型都没有得出答案", "Neither the computation engine nor the model arrived at an answer"),
+    );
+  }
+
   return {
     answer: validation.final_answer,
     answer_exact: validation.final_answer,
@@ -180,9 +196,9 @@ export async function solveComputational(args: {
     // An exact program check counts as verified on its own.
     cross_validated: programNote !== undefined || (validation.methods_agree && methodResults.length >= 2),
     confidence: validation.confidence,
-    methods_used: methodResults.map((r) => r.method_name),
+    methods_used: (methodResults.length ? methodResults : validation.method_results).map((r) => r.method_name),
     solution_steps: steps,
-    method_results: methodResults,
+    method_results: methodResults.length ? methodResults : validation.method_results,
     validation,
     equation_setup: setup,
     sympy_available: sympyAvailable,
@@ -483,7 +499,7 @@ async function generateExplanation(
 Equations:
 ${setup.equations.map((eq) => `${eq.lhs} = ${eq.rhs}`).join("\n")}
 
-Solution: ${validation.final_answer} (≈${validation.final_answer_decimal})
+${validation.final_answer ? `Solution: ${validation.final_answer}${Number.isFinite(validation.final_answer_decimal) ? ` (≈${validation.final_answer_decimal})` : ""}` : "No solution has been computed: solve the problem yourself, carefully, and end with the final answer as \\boxed{…}."}
 
 Method results:
 ${validation.method_results.map((r) => `- ${r.method_name}: ${r.target_value}`).join("\n")}

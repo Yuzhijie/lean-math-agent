@@ -20,7 +20,7 @@ Solving, question generation and marking for students and teachers, with Lean 4 
 | Lean | Lean 4 + Mathlib v4.33.1 + Batteries + Aesop; verification via persistent `leanprover-community/repl` workers (env reuse, sorry goals, tactic mode, axiom + statement checks), `lake env lean` fallback |
 | Compute | Python SymPy HTTP microservice (9 endpoints) |
 | State | Sessions in SQLite (`.data/sessions.db`, each owned by a user; JSON files with SESSION_BACKEND=json), in-memory cache |
-| Tests | Vitest 5 (196 test files) |
+| Tests | Vitest 5 (197 test files) |
 
 ## Project Structure
 
@@ -354,7 +354,7 @@ lib/
     strategist.ts                   # Domain-specialist strategist agents
   compute/
     engine.ts                       # Compute engine facade (SymPy bridge + fallback)
-    solver.ts                       # Computational solver pipeline: SymPy methods or the model fallback, then exact program checks (order-check: the program's answer wins and a corrected model answer is reported in `checks`), then the explanation; when the explanation ends with a different \boxed answer and nothing settled it, a high-effort re-check decides (also reported in `checks`, shown as progress lines)
+    solver.ts                       # Computational solver pipeline: SymPy methods or the model fallback, then exact program checks (order-check: the program's answer wins and a corrected model answer is reported in `checks`), then the explanation; when the explanation ends with a different \boxed answer and nothing settled it, a high-effort re-check decides (also reported in `checks`, shown as progress lines); a problem SymPy finds nothing for (a count of solutions — "how many ways to pay 20 with 1, 2 and 5": not a set of equations to solve) is solved by the model (llmFallbackSolve, as when SymPy is down; methods_used ["llm_fallback"]), failing that the answer the explanation boxes (["explanation"]), and `checks` says the answer was derived by the model and not checked by the program — the run used to go on with an empty answer: "答案:  (≈N/A) [单一方法]" in the progress, "(≈NaN)" in the explainer's prompt, and the solution writer quoting "参考信息中的 ≈N/A、≈NaN 属于无效数值" (a session, 2026-12-04); progress-line.ts: the progress line names how the answer was reached (交叉验证通过 / 单一方法 / 模型推导，未经程序验算) and prints no "≈" without a number
     order-check.ts                  # "Smallest positive n with a^n ≡ 1 (mod m), …": congruences read from LaTeX/plain text, multiplicative orders via Carmichael λ, answer = lcm (a model once answered 1814400 for 907200)
     nat-expr.ts                     # Closed natural-number expressions (+ − × ^, parentheses) → BigInt; used by order-check and the Lean attempt's range-size estimate; natExprLog2 / hugePower: a power whose exponent is above 2^24 (Lean refuses it: "Nat.pow exponent is too big"), e.g. 2025 ^ (2024 ^ 2024)
     cross-validate.ts               # Result cross-validation (tolerance clustering)

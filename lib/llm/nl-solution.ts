@@ -176,7 +176,9 @@ export async function generateNLSolution(args: {
   // If we already have a computed answer, provide it as context
   if (args.computeResult) {
     userPrompt += `\n\n---\n参考信息（已由计算引擎得出）：\n`;
-    userPrompt += `答案: ${args.computeResult.answer} (≈${args.computeResult.answer_decimal})\n`;
+    // only what was computed: an empty answer or "N/A" in this line ended up quoted in the solution ("参考信息中的 ≈N/A 属于无效数值")
+    const approx = /^-?\d/.test(args.computeResult.answer_decimal ?? "") && args.computeResult.answer_decimal !== args.computeResult.answer ? ` (≈${args.computeResult.answer_decimal})` : "";
+    if (args.computeResult.answer.trim()) userPrompt += `答案: ${args.computeResult.answer}${approx}\n`;
     if (args.computeResult.solution_steps?.length) {
       userPrompt += `求解步骤:\n${args.computeResult.solution_steps.join("\n")}\n`;
     }
