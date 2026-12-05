@@ -21,6 +21,8 @@ describe("is the problem a known deep theorem?", () => {
     expect(call.user).toContain("x² + 7 = 2ⁿ");
     expect(call.user).toContain("theorem t :");
     expect(call.system).toContain("When in doubt, answer false");
+    // both families are named: number theory, and sharp constants of functional inequalities
+    expect(call.system).toMatch(/Ramanujan–Nagell[\s\S]*SHARP constant[\s\S]*Wirtinger \/ Poincaré/);
   });
 
   it("says nothing when the model is not sure, says no, gives no name, or fails", async () => {

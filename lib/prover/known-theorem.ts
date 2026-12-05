@@ -4,7 +4,8 @@
  * Ramanujan–Nagell equation, proved in 1948 with the arithmetic of ℚ(√−7); the model proved the easy
  * half and searched the lemma index for the theorem's name three times.) One short, low-effort call
  * of the general model; its answer is shown next to the button as a warning — the user still
- * decides. Any failure, doubt or timeout means no warning.
+ * decides. Any failure, doubt or timeout means no warning. The first version only knew number theory: a sharp
+ * Wirtinger-type constant (least C with ∫f² ≤ C∫f'², f(0) = 0: 4/π²) got no warning and 40 more minutes.
  */
 import { z } from "zod";
 import { chatJson } from "../llm/client";
@@ -23,11 +24,15 @@ const schema = z.object({
   confidence: z.number().min(0).max(1).default(0),
 });
 
-export const KNOWN_THEOREM_SYSTEM = `You judge one thing about a mathematics problem: is the WHOLE problem (not a step of it) equivalent to, or a direct instance of, a named theorem whose known proofs need machinery well beyond olympiad methods — for example unique factorization in a number field, class field theory, Baker's linear forms in logarithms, elliptic curves or modular forms, Mihăilescu's theorem (Catalan), Fermat's Last Theorem for an exponent, the Ramanujan–Nagell equation, Ljunggren / Lebesgue–Nagell type equations, Zsigmondy's theorem in full, the four-colour theorem, an open conjecture?
+export const KNOWN_THEOREM_SYSTEM = `You judge one thing about a mathematics problem: would a complete proof of the WHOLE problem (not a step of it) need theory well beyond olympiad methods — so that writing it in Lean 4 means formalizing a theorem, not solving an exercise?
 
-Answer true ONLY when you recognize the specific result and are sure no elementary (olympiad-level) proof is standard. Competition problems are designed to have elementary solutions: for an ordinary competition problem — including hard ones, and ones that merely resemble a famous equation but have small exponents or an elementary factoring / modular / descent solution — answer false. When in doubt, answer false.
+Answer true when the problem is equivalent to, or a direct instance of, a result of that kind. Two families:
+1. Number theory and combinatorics: results whose known proofs need unique factorization in a number field, class field theory, Baker's linear forms in logarithms, elliptic curves or modular forms — Mihăilescu's theorem (Catalan), Fermat's Last Theorem for an exponent, the Ramanujan–Nagell equation x² + 7 = 2ⁿ, Ljunggren / Lebesgue–Nagell type equations, Zsigmondy's theorem in full, the four-colour theorem, an open conjecture.
+2. Analysis: the SHARP constant or extremal function of a classical functional inequality over a whole function space — Wirtinger / Poincaré / Friedrichs inequalities (for example "the least C with ∫ f² ≤ C ∫ f'² for all f in C¹[0,1] with f(0) = 0" is 4/π²), Hardy, Hilbert, Sobolev, Carleman, Opial, isoperimetric inequalities; eigenvalue problems of differential operators; statements whose proof needs Fourier series, the calculus of variations, spectral theory or measure-theoretic limit arguments. A problem that quantifies over ALL functions of a class and asks for a best constant is of this kind even when no name comes to mind — then name it by what it is ("sharp Poincaré-type inequality").
 
-Reply with JSON: {"known_deep_theorem": boolean, "name": "the result's usual name, or empty", "reason": "one sentence: what the known proofs need, or empty", "confidence": number between 0 and 1}.`;
+Answer false for an ordinary competition problem, including hard ones: competition problems are designed to have elementary solutions (factoring, congruences, descent, AM–GM, Cauchy–Schwarz on finitely many numbers, a clever substitution, a single integral computed directly). A problem that merely resembles a famous one but has an elementary solution is false. When in doubt, answer false.
+
+Reply with JSON: {"known_deep_theorem": boolean, "name": "the result's usual name or a short description of the kind, or empty", "reason": "one sentence: what the known proofs need, or empty", "confidence": number between 0 and 1}.`;
 
 /** LEAN_HARD_CHECK=off skips the check. */
 export function hardCheckEnabled(): boolean {
