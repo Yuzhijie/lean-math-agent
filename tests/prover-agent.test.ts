@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { agentEnabled, agentTask, loadAgentConfig, proveByAgent, searchQueries } from "@/lib/prover/agent";
+import { agentEnabled, agentTask, compactReply, loadAgentConfig, proveByAgent, searchQueries } from "@/lib/prover/agent";
 import type { LeanVerifyResult } from "@/lib/lean/sandbox";
 import type { ChatMessage } from "@/lib/llm/client";
 import { assembleLeanSource } from "@/lib/lean/assemble";
@@ -114,6 +114,24 @@ describe("the agent loop", () => {
     expect(stuck.steps.map((x) => x.summary)).toEqual(["no proof in the reply", "no proof in the reply", "no proof in the reply"]);
   });
 
+  it("stops asking a model that has stopped writing proofs", async () => {
+    const dead = script([...Array(8).fill("SEARCH: q"), "SEARCH: q", "no idea", "SEARCH: q", "hmm"], [good]);
+    const d = await proveByAgent({ ...base, ...dead, config: { iterations: 20 } });
+    expect(d.stopped).toBe("no_proof");
+    expect(d.steps).toHaveLength(4);
+    expect(dead.seen.at(-1)!.at(-1)!.content).toContain("One more reply without a proof draft ends this run");
+  });
+
+  it("does not send a runaway reply back whole", async () => {
+    const junk = "SEARCH: a.No results. Let's try again. ".repeat(2000);
+    const s = script([`${junk}\n\`\`\`lean\nsimp\n\`\`\``, lean("omega")], [err("simp made no progress"), good]);
+    await proveByAgent({ ...base, ...s });
+    const sent = s.seen[1];
+    expect(sent.at(-2)!.content.length).toBeLessThan(2000);
+    expect(sent.at(-2)!.content).toMatch(/characters of this reply are not kept\]\n```lean\nsimp\n```$/);
+    expect(sent.at(-1)!.content).toMatch(/Your reply was \d+ characters long/);
+  });
+
   it("stops when Lean is not there", async () => {
     const s = script([lean("omega")], [res({ status: "unavailable", backend: "none" })]);
     expect((await proveByAgent({ ...base, ...s })).unavailable).toBe(true);
@@ -123,6 +141,10 @@ describe("the agent loop", () => {
 describe("the agent's protocol", () => {
   it("reads SEARCH lines outside the code block only", () => {
     expect(searchQueries("SEARCH: Nat.Prime.dvd_mul\n- search：  `sum of squares`\nplan\n```lean\n-- SEARCH: no\nsimp\n```\nSEARCH: a\nSEARCH: b", 3)).toEqual(["Nat.Prime.dvd_mul", "sum of squares", "a"]);
+  });
+  it("reads searches run together on one line, and keeps a short reply as it is", () => {
+    expect(searchQueries("SEARCH: Wirtinger inequalitySEARCH: integral_sin_sqSEARCH: Poincaré.", 3)).toEqual(["Wirtinger inequality", "integral_sin_sq", "Poincaré"]);
+    expect(compactReply("plan\n```lean\nsimp\n```")).toBe("plan\n```lean\nsimp\n```");
   });
   it("states the theorem, the problem, the hints and what was tried", () => {
     const t = agentTask({ theoremName: "t", theoremType: ": 1 + 1 = 2", problemText: "P", sketch: "S", tried: ["simp", "omega"], opens: ["Real"] });

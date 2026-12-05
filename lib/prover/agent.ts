@@ -99,7 +99,7 @@ export interface AgentResult {
   /** The draft that got furthest (no errors and fewest open goals first, then fewest errors). */
   best?: AgentStep;
   /** Why the loop ended without a proof. */
-  stopped?: "iterations" | "time" | "cost" | "stalled" | "no_reply";
+  stopped?: "iterations" | "time" | "cost" | "stalled" | "no_reply" | "no_proof";
   model: string;
   durationMs: number;
   /** Where the run's record was written (every draft with Lean's answer), when it was. */
@@ -150,12 +150,27 @@ The proof is finished only when Lean accepts it with no \`sorry\`. You will be t
 export function searchQueries(reply: string, max = 3): string[] {
   const outside = reply.replace(/```[\s\S]*?```/g, "");
   const out: string[] = [];
-  for (const m of outside.matchAll(/^\s*(?:[-*]\s*)?SEARCH\s*[:：]\s*(.+)$/gim)) {
-    const q = m[1].trim().replace(/^`|`$/g, "").slice(0, 120);
+  // Anywhere in a line: a model that runs its searches together writes "…inequalitySEARCH: …" on one line.
+  for (const m of outside.matchAll(/SEARCH\s*[:：]\s*([^\n]*?)(?=SEARCH\s*[:：]|$)/gim)) {
+    const q = m[1].trim().replace(/^`|`$/g, "").replace(/[.。]$/, "").slice(0, 120);
     if (q && !out.includes(q)) out.push(q);
     if (out.length >= max) break;
   }
   return out;
+}
+
+/**
+ * A reply as it is kept in the conversation. A model that loses the thread writes tens of thousands
+ * of characters (a session: replies of 50 000 – 90 000 characters, invented "search results"
+ * included), and the last few replies are sent back with every call: the plan's first lines and the
+ * proof are kept, the rest is cut.
+ */
+export function compactReply(reply: string, max = 6000): string {
+  if (reply.length <= max) return reply;
+  const blocks = [...reply.matchAll(/```(?:lean4?|)\n[\s\S]*?```/g)].map((m) => m[0]);
+  const proof = blocks.length ? blocks[blocks.length - 1].slice(0, 16_000) : "";
+  const head = reply.replace(/```[\s\S]*?```/g, "").trim().slice(0, 800);
+  return `${head}\n[… ${reply.length - head.length - proof.length} characters of this reply are not kept]\n${proof}`.trim();
 }
 
 /** The first task message. */
@@ -230,6 +245,9 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
   // Replies that only look lemmas up are answered at once and are no draft — up to this many a run.
   const LOOKUPS = 8;
   let lookups = 0;
+  // Replies in a row without a proof (searches past the limit, prose): this many end the run.
+  const NO_PROOF = 4;
+  let noProof = 0;
   const asked = new Set<string>();
   let best: AgentStep | undefined;
   let bestTactics = "";
@@ -258,7 +276,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
       const keepBest = best && older.includes(best) && bestTactics ? `\n\nThe draft that got furthest so far (draft ${best.iteration}):\n\`\`\`lean\n${bestTactics}\n\`\`\`` : "";
       messages.push({ role: "assistant", content: "(earlier drafts, summarized)" }, { role: "user", content: `Earlier drafts:\n${older.map(memoryLine).join("\n")}${keepBest}` });
     }
-    for (const e of recent) messages.push({ role: "assistant", content: e.reply }, { role: "user", content: e.feedback });
+    for (const e of recent) messages.push({ role: "assistant", content: compactReply(e.reply) }, { role: "user", content: e.feedback });
 
     args.onProgress?.({ iteration: i, of: cfg.iterations, detail: `asking ${model}` });
     const askedAt = Date.now();
@@ -301,9 +319,25 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     if (!tactics) {
       const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "no proof in the reply", searches: queries };
       steps.push(step);
-      exchanges.push({ reply, draft: true, feedback: [found, "There was no ```lean block with a proof in your reply. Send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`)."].filter(Boolean).join("\n\n") });
+      noProof++;
+      exchanges.push({
+        reply,
+        draft: true,
+        feedback: [
+          found,
+          queries.length ? "No more search-only replies in this run: every reply from now on must hold a proof draft." : "",
+          "There was no ```lean block with a proof in your reply. Send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`).",
+          noProof === NO_PROOF - 1 ? "One more reply without a proof draft ends this run." : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      });
+      // A model that has stopped writing proofs is not asked on until the time is used up (a session:
+      // 13 of 21 drafts were replies without one, 40 minutes).
+      if (noProof >= NO_PROOF) return end({ stopped: "no_proof" });
       continue;
     }
+    noProof = 0;
 
     args.onProgress?.({ iteration: i, of: cfg.iterations, detail: "checking with Lean" });
     const hasSorry = /\bsorry\b/.test(tactics);
@@ -367,7 +401,8 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
         ? `This is the same failure ${same} times in a row. Do not adjust that line again: split the step into smaller \`have\` steps (leave them as \`sorry\` first to see their goals) or take another route for it.`
         : "";
     const leftOver = `(${cfg.iterations - i} draft(s) left.)`;
-    exchanges.push({ reply, draft: true, feedback: [verdict, body, hints, found, nudge, leftOver].filter(Boolean).join("\n\n") });
+    const tooLong = reply.length > 20_000 ? `Your reply was ${reply.length} characters long, most of it not the proof. Reply with a plan of a few lines and the proof, nothing else.` : "";
+    exchanges.push({ reply, draft: true, feedback: [verdict, body, hints, found, nudge, tooLong, leftOver].filter(Boolean).join("\n\n") });
 
     if (same >= cfg.stall) return end({ stopped: "stalled" });
   }

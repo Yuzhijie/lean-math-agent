@@ -883,7 +883,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         if (agent.ok && agent.verification && agent.source) {
           return done(agent.verification, agent.source, { strategy: "agent", attempts: agent.steps.length, rounds: agent.steps.length }, agent.tactics);
         }
-        const why = { iterations: lt("用完了稿数", "all drafts used"), time: lt("用完了时间", "out of time"), cost: lt("达到费用上限", "cost cap reached"), stalled: lt("同一处反复出错", "the same failure kept coming back"), no_reply: lt("模型没有应答", "the model did not answer") }[agent.stopped ?? "iterations"];
+        const why = { iterations: lt("用完了稿数", "all drafts used"), time: lt("用完了时间", "out of time"), cost: lt("达到费用上限", "cost cap reached"), stalled: lt("同一处反复出错", "the same failure kept coming back"), no_reply: lt("模型没有应答", "the model did not answer"), no_proof: lt("模型连续几次没有给出证明", "the model stopped sending proofs") }[agent.stopped ?? "iterations"];
         tried.push(lt(`模型 ${agent.model} 与 Lean 多轮往返（${agent.steps.length} 稿，${why}）`, `the model ${agent.model} working with Lean over ${agent.steps.length} draft(s) (${why})`));
         if (agent.unavailable) limitations.push(lt("Lean 当前不可用，模型的证明无法检查", "Lean is not available, so the model's proofs could not be checked"));
         else if (agent.best?.tactics && agent.best.errors === 0 && agent.best.open > 0) limitations.push(lt(`走得最远的一稿（第 ${agent.best.iteration} 稿）结构已被 Lean 接受，还有 ${agent.best.open} 处没有证完`, `The furthest draft (no. ${agent.best.iteration}) has a structure Lean accepts, with ${agent.best.open} goal(s) left unproved`));
