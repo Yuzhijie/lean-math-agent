@@ -58,6 +58,7 @@ import { TOWER_HEARTBEATS, towerScripts } from "./tower-residues";
 import { POLY_DIVISOR_HEARTBEATS, polyDivisorScripts } from "./poly-divisor";
 import { universalDivisorScripts } from "./universal-divisor";
 import { fermatSumScripts } from "./fermat-sum";
+import { cubePowerScripts } from "./cube-prime-power";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -239,12 +240,13 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
       // the modulus is the variable itself (n ∣ a ^ (n - 1) + 1): the order argument modulo a prime factor of n
-      const r = await verifyScripts(s, [...orderProofScripts(s.theoremType), ...selfDivisorScripts(s.theoremType), ...wolstenholmeScripts(s.theoremType)], budgetMs);
+      // … or a factorization argument written once (y ^ 3 + 1 = p ^ x)
+      const r = await verifyScripts(s, [...orderProofScripts(s.theoremType), ...selfDivisorScripts(s.theoremType), ...wolstenholmeScripts(s.theoremType), ...cubePowerScripts(s.theoremType)], budgetMs);
       if (r.proof) return r;
       // a bounded modulus under a tower of exponents: one case per modulus, under a budget for all of them
       const tower = towerScripts(s.theoremType);

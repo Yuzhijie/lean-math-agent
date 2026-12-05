@@ -11,6 +11,8 @@
  * with Lean's verdict on the block and the search results. Only a proof Lean accepts with the
  * statement lock, no `sorry` and standard axioms counts.
  */
+import fs from "node:fs";
+import path from "node:path";
 import type { ChatMessage } from "../llm/client";
 import { chatText, CostCapError } from "../llm/client";
 import { chatProverLimits, proverModelName } from "../llm/config";
@@ -26,8 +28,12 @@ import { extractTactics } from "./whole-proof";
 export interface AgentConfig {
   /** Drafts the model may write (LEAN_AGENT_ITERATIONS, default 24). */
   iterations: number;
-  /** Wall-clock budget for the loop (LEAN_AGENT_BUDGET_MS, default 25 min). */
+  /** Wall-clock budget for the loop (LEAN_AGENT_BUDGET_MS, default 40 min). */
   timeBudgetMs: number;
+  /** Longest wait for one reply (LEAN_AGENT_CALL_MS, default 5 min, never above the prover role's own limit). */
+  callMs: number;
+  /** How hard the model thinks on the drafts after the first (LEAN_AGENT_EFFORT, default medium; "default" = as configured). */
+  effort?: "low" | "medium" | "high";
   /** Full exchanges kept in the conversation; older ones are one line each (LEAN_AGENT_KEEP, default 3). */
   keep: number;
   /** Lemma searches answered per turn (default 3) and results per search (default 8). */
@@ -46,13 +52,20 @@ export function loadAgentConfig(overrides: Partial<AgentConfig> = {}): AgentConf
   };
   return {
     iterations: Math.floor(overrides.iterations ?? num("LEAN_AGENT_ITERATIONS", 24)),
-    timeBudgetMs: overrides.timeBudgetMs ?? num("LEAN_AGENT_BUDGET_MS", 1_500_000),
+    timeBudgetMs: overrides.timeBudgetMs ?? num("LEAN_AGENT_BUDGET_MS", 2_400_000),
+    callMs: overrides.callMs ?? num("LEAN_AGENT_CALL_MS", 300_000),
+    effort: "effort" in overrides ? overrides.effort : agentEffort(),
     keep: Math.max(1, Math.floor(overrides.keep ?? num("LEAN_AGENT_KEEP", 3))),
     searches: overrides.searches ?? 3,
     searchResults: overrides.searchResults ?? 8,
     stall: overrides.stall ?? 4,
     useMathlib: overrides.useMathlib ?? true,
   };
+}
+
+function agentEffort(): AgentConfig["effort"] {
+  const v = (process.env.LEAN_AGENT_EFFORT ?? "medium").trim().toLowerCase();
+  return v === "low" || v === "high" ? v : v === "default" ? undefined : "medium";
 }
 
 /** Whether the model's proof step is the agent loop (LEAN_AGENT, default on; "off" = the whole-proof loop). */
@@ -71,6 +84,9 @@ export interface AgentStep {
   /** One line: the first error, or how many goals are open. */
   summary: string;
   searches: string[];
+  /** Time waiting for the model and for Lean. */
+  askMs?: number;
+  leanMs?: number;
 }
 
 export interface AgentResult {
@@ -86,6 +102,8 @@ export interface AgentResult {
   stopped?: "iterations" | "time" | "cost" | "stalled" | "no_reply";
   model: string;
   durationMs: number;
+  /** Where the run's record was written (every draft with Lean's answer), when it was. */
+  trace?: string;
 }
 
 export interface AgentArgs {
@@ -105,7 +123,7 @@ export interface AgentArgs {
   onProgress?: (p: { iteration: number; of: number; detail: string }) => void;
   verify?: typeof verifyLeanSource;
   /** The model call (tests). */
-  ask?: (messages: ChatMessage[], timeoutMs: number) => Promise<string>;
+  ask?: (messages: ChatMessage[], timeoutMs: number, first: boolean) => Promise<string>;
   /** Lemma search (tests). */
   search?: (query: string, k: number) => Promise<string>;
 }
@@ -165,6 +183,27 @@ function memoryLine(s: AgentStep): string {
   return `Draft ${s.iteration}: ${what}`;
 }
 
+/**
+ * The run's record — every reply and what Lean answered — as one JSON file under AGENT_LOG_DIR
+ * (default .data/agent-runs; AGENT_LOG=off writes none): a run that proved nothing left no trace to
+ * learn from (a session: "10 drafts, out of time", and nothing to read). Never fails the run.
+ */
+function writeTrace(args: AgentArgs, result: AgentResult, exchanges: { reply: string; feedback: string }[]): string | undefined {
+  if (/^(off|false|0)$/i.test(process.env.AGENT_LOG ?? "") || ((args.ask || process.env.VITEST) && !process.env.AGENT_LOG_DIR)) return undefined;
+  try {
+    const dir = process.env.AGENT_LOG_DIR || path.join(process.cwd(), ".data", "agent-runs");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${args.sessionId.replace(/[^\w-]/g, "").slice(0, 40)}.json`);
+    const { verification: _v, source: _s, ...summary } = result;
+    void _v;
+    void _s;
+    fs.writeFileSync(file, JSON.stringify({ theorem: `theorem ${args.theoremName} ${args.theoremType}`, problem: args.problemText, ...summary, exchanges }, null, 1));
+    return path.relative(process.cwd(), file);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
   const cfg = loadAgentConfig(args.config);
   const verify = args.verify ?? verifyLeanSource;
@@ -174,8 +213,9 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
   const model = proverModelName();
   const ask =
     args.ask ??
-    ((messages: ChatMessage[], timeoutMs: number) =>
-      chatText({ role: "prover", messages, temperature: 0.3, noCache: true, maxTokens: limits.maxTokens, timeoutMs, timeoutIsLimit: "the agent loop's time budget" }));
+    // The first draft is planned at the configured effort; the turns after it are many and short.
+    ((messages: ChatMessage[], timeoutMs: number, first: boolean) =>
+      chatText({ role: "prover", messages, temperature: 0.3, noCache: true, maxTokens: limits.maxTokens, timeoutMs, timeoutIsLimit: "the agent loop's time budget", ...(first || !cfg.effort ? {} : { reasoningEffort: cfg.effort }) }));
   const search =
     args.search ??
     (async (query: string, k: number) => {
@@ -191,7 +231,11 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
   let bestTactics = "";
   let same = 0;
   let lastSummary = "";
-  const end = (partial: Partial<AgentResult>): AgentResult => ({ ok: false, unavailable: false, steps, best, model, durationMs: Date.now() - started, ...partial });
+  const end = (partial: Partial<AgentResult>): AgentResult => {
+    const result: AgentResult = { ok: false, unavailable: false, steps, best, model, durationMs: Date.now() - started, ...partial };
+    const trace = writeTrace(args, result, exchanges);
+    return trace ? { ...result, trace } : result;
+  };
 
   const system: ChatMessage = { role: "system", content: AGENT_SYSTEM };
   const task: ChatMessage = { role: "user", content: agentTask(args) };
@@ -213,9 +257,10 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     for (const e of recent) messages.push({ role: "assistant", content: e.reply }, { role: "user", content: e.feedback });
 
     args.onProgress?.({ iteration: i, of: cfg.iterations, detail: `asking ${model}` });
+    const askedAt = Date.now();
     let reply: string;
     try {
-      reply = await ask(messages, Math.max(20_000, Math.min(limits.timeoutMs ?? 300_000, left())));
+      reply = await ask(messages, Math.max(20_000, Math.min(limits.timeoutMs ?? cfg.callMs, cfg.callMs, left())), i === 1);
     } catch (e) {
       if (e instanceof CancelledError) throw e;
       if (e instanceof CostCapError) return end({ stopped: "cost" });
@@ -228,6 +273,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
       continue;
     }
 
+    const askMs = Date.now() - askedAt;
     const queries = searchQueries(reply, cfg.searches);
     const found = (await Promise.all(queries.map((q) => search(q, cfg.searchResults).catch(() => `Mathlib search "${q}": failed.`)))).join("\n\n");
     // Prose alone is not a draft: the proof comes in a code block.
@@ -275,7 +321,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     const open = hasSorry ? Math.max(result.sorries.length, 1) : 0;
     const ok = result.ok && !hasSorry;
     const summary = ok ? "" : errors ? summarizeFailure(result) : hasSorry ? `${open} goal(s) still open` : summarizeFailure(result);
-    const step: AgentStep = { iteration: i, tactics, ok, errors, open, summary, searches: queries };
+    const step: AgentStep = { iteration: i, tactics, ok, errors, open, summary, searches: queries, askMs, leanMs: Date.now() - askedAt - askMs };
     steps.push(step);
     if (!best || rank(step) < rank(best)) {
       best = step;

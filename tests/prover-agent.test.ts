@@ -88,6 +88,18 @@ describe("the agent loop", () => {
     expect(r.tactics).toBe("omega");
   });
 
+  it("plans the first draft at the configured effort and keeps the later turns short", async () => {
+    const s = script([lean("simp"), lean("omega")], [err("simp made no progress"), good]);
+    await proveByAgent({ ...base, ...s, config: { callMs: 90_000 } });
+    const calls = s.ask.mock.calls as unknown as [ChatMessage[], number, boolean][];
+    expect(calls.map((c) => c[2])).toEqual([true, false]);
+    expect(calls.every((c) => c[1] <= 90_000)).toBe(true);
+    expect(loadAgentConfig()).toMatchObject({ effort: "medium", callMs: 300_000, timeBudgetMs: 2_400_000 });
+    vi.stubEnv("LEAN_AGENT_EFFORT", "default");
+    expect(loadAgentConfig().effort).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it("stops when Lean is not there", async () => {
     const s = script([lean("omega")], [res({ status: "unavailable", backend: "none" })]);
     expect((await proveByAgent({ ...base, ...s })).unavailable).toBe(true);

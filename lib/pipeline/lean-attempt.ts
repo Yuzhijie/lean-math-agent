@@ -885,6 +885,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         if (agent.unavailable) limitations.push(lt("Lean 当前不可用，模型的证明无法检查", "Lean is not available, so the model's proofs could not be checked"));
         else if (agent.best?.tactics && agent.best.errors === 0 && agent.best.open > 0) limitations.push(lt(`走得最远的一稿（第 ${agent.best.iteration} 稿）结构已被 Lean 接受，还有 ${agent.best.open} 处没有证完`, `The furthest draft (no. ${agent.best.iteration}) has a structure Lean accepts, with ${agent.best.open} goal(s) left unproved`));
         else if (agent.best?.summary) limitations.push(lt(`最接近的一稿卡在：${agent.best.summary}`, `The closest draft failed at: ${agent.best.summary}`));
+        if (agent.trace) limitations.push(lt(`每一稿和 Lean 的回复记录在 ${agent.trace}`, `Every draft and Lean's answer are recorded in ${agent.trace}`));
         if (agent.stopped === "cost") limitations.push(lt("达到本次费用上限后停止", "Stopped at this run's cost cap"));
         return {
           attempted: true,
