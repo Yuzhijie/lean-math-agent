@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   replayRecalled: vi.fn(),
   rememberRepair: vi.fn(),
   proveBySketch: vi.fn(),
+  proveByAgent: vi.fn(),
 }));
 
 vi.mock("@/lib/llm/autoformalize", () => ({ autoformalize: m.autoformalize }));
@@ -24,6 +25,7 @@ vi.mock("@/lib/lean/trivial-proof", () => ({ tryTrivialProof: m.tryTrivialProof 
 vi.mock("@/lib/prover/whole-proof", () => ({ proveWholeTheorem: m.proveWholeTheorem, wholeProofEnabled: () => true }));
 vi.mock("@/lib/prover/context", () => ({ buildProverContext: m.buildProverContext, rememberVerifiedProof: m.rememberVerifiedProof }));
 vi.mock("@/lib/prover/sketch", () => ({ proveBySketch: m.proveBySketch }));
+vi.mock("@/lib/prover/agent", async (orig) => ({ ...(await orig<typeof import("@/lib/prover/agent")>()), proveByAgent: m.proveByAgent }));
 vi.mock("@/lib/prover/replay", () => ({ replayRecalled: m.replayRecalled }));
 vi.mock("@/lib/lean/proof-memory", () => ({ rememberRepair: m.rememberRepair }));
 
@@ -48,6 +50,8 @@ const FAILED_BEFORE = {
 
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
+  // These cases are about the whole-proof loop (a native prover model, or LEAN_AGENT=off); the agent loop has its own below / in prover-agent.test.ts.
+  vi.stubEnv("LEAN_AGENT", "off");
   m.proveBySketch.mockResolvedValue({ ok: false, unavailable: false, sketches: 0, holes: 0, holesSolved: 0, holesByProver: 0, holesByProgram: 0, llmCalls: 0, log: "", durationMs: 1 });
   m.autoformalize.mockResolvedValue(GCD);
   m.checkLeanAvailable.mockResolvedValue({ ok: true });
@@ -203,6 +207,33 @@ describe("the program first, the model only when asked", () => {
     expect(a.success).toBe(true);
     expect(a.strategy).toBe("whole_proof");
     expect(a.model_offer).toBeUndefined();
+  });
+
+  it("asked for the model: it works with Lean over several turns (the agent loop), not a few whole proofs", async () => {
+    vi.stubEnv("LEAN_AGENT", "");
+    const offered = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    for (const f of [m.hammerTheorem, m.tryTrivialProof]) f.mockClear();
+    const step = { iteration: 3, tactics: "trivial", ok: true, errors: 0, open: 0, summary: "", searches: [] };
+    m.proveByAgent.mockResolvedValue({ ok: true, unavailable: false, verification: okVerify, source: "theorem gcd_two_powers : True := by trivial", tactics: "trivial", steps: [step, step, step], best: step, model: "deepseek/deepseek-v4-pro", durationMs: 1 });
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: offered, solution: { steps: [{ title: "s", content: "use the Euclidean algorithm" }] } as never });
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(m.hammerTheorem).not.toHaveBeenCalled();
+    expect(m.proveByAgent).toHaveBeenCalledTimes(1);
+    const args = m.proveByAgent.mock.calls[0][0];
+    expect(args.theoremName).toBe("gcd_two_powers");
+    expect(args.expectedSignature).toBe(GCD.formal_signature);
+    expect(a.success).toBe(true);
+    expect(a.strategy).toBe("agent");
+    expect(a.rounds).toBe(3);
+
+    // Not proved: what it did and where the furthest draft stands; no second, different model loop after it.
+    const far = { iteration: 7, tactics: "have h : 1 = 1 := by sorry\nomega", ok: false, errors: 0, open: 2, summary: "2 goal(s) still open", searches: [] };
+    m.proveByAgent.mockResolvedValue({ ok: false, unavailable: false, steps: Array(24).fill(far), best: far, stopped: "iterations", model: "deepseek/deepseek-v4-pro", durationMs: 1 });
+    const b = await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: offered });
+    expect(b.success).toBe(false);
+    expect((b.limitations ?? []).join("\n")).toMatch(/模型 deepseek\/deepseek-v4-pro 与 Lean 多轮往返（24 稿，用完了稿数）[\s\S]*第 7 稿）结构已被 Lean 接受，还有 2 处没有证完/);
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(b.model_offer).toBeUndefined();
   });
 
   it("asked for the model after an earlier reuse: still the same statement", async () => {

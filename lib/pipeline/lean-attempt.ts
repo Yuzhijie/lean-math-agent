@@ -31,6 +31,8 @@ import { buildProverContext, rememberVerifiedProof } from "../prover/context";
 import { replayRecalled } from "../prover/replay";
 import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
+import { agentEnabled, proveByAgent } from "../prover/agent";
+import { proverPromptStyle } from "../llm/config";
 import { proveBySketch } from "../prover/sketch";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
 import { loadConfig } from "../llm/config";
@@ -862,19 +864,43 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     if (wholeProofEnabled() && !costCapReached()) {
       const { preset } = budgetPreset(ctx.budget ?? process.env.PROOF_BUDGET ?? "low");
       const freeOnly = !!freeModel || (ctx.prover === "model" && !!freeProverModel());
-      const whole = await (freeOnly ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f())(() => proveWholeTheorem({
+      const scoped = freeOnly ? withFreeModelsOnly : <T,>(f: () => Promise<T>) => f();
+      const hintText = [
+        sketchOf(ctx.solution),
+        tooMany ? `Note: the statement ranges over about ${sizeText(cases!)} cases. Do NOT try decide / rfl / norm_num [Finset.filter] over the range: it cannot finish. Prove it structurally (e.g. Chinese remainder theorem, counting in cyclic groups, bijections).` : undefined,
+        proofHints(theoremType, { tooMany, huge: huge?.text }).join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
+      // The model's proof step is an agent loop (the owner, 2026-12-05: "改变证明环节的结构，使用 DeepSeek V4 系 +
+      // 代理循环"): one proof worked on over many turns with Lean's feedback, instead of a few sampled whole
+      // proofs. A native prover model (trained on one prompt, one answer) keeps the whole-proof loop.
+      if (agentEnabled() && proverPromptStyle() !== "native") {
+        const agent = await scoped(() => proveByAgent({ sessionId, theoremName, theoremType, expectedSignature, problemText, sketch: hintText, premises: proverContext.block || undefined, tried, config: { useMathlib } }));
+        if (agent.ok && agent.verification && agent.source) {
+          return done(agent.verification, agent.source, { strategy: "agent", attempts: agent.steps.length, rounds: agent.steps.length }, agent.tactics);
+        }
+        const why = { iterations: lt("用完了稿数", "all drafts used"), time: lt("用完了时间", "out of time"), cost: lt("达到费用上限", "cost cap reached"), stalled: lt("同一处反复出错", "the same failure kept coming back"), no_reply: lt("模型没有应答", "the model did not answer") }[agent.stopped ?? "iterations"];
+        tried.push(lt(`模型 ${agent.model} 与 Lean 多轮往返（${agent.steps.length} 稿，${why}）`, `the model ${agent.model} working with Lean over ${agent.steps.length} draft(s) (${why})`));
+        if (agent.unavailable) limitations.push(lt("Lean 当前不可用，模型的证明无法检查", "Lean is not available, so the model's proofs could not be checked"));
+        else if (agent.best?.tactics && agent.best.errors === 0 && agent.best.open > 0) limitations.push(lt(`走得最远的一稿（第 ${agent.best.iteration} 稿）结构已被 Lean 接受，还有 ${agent.best.open} 处没有证完`, `The furthest draft (no. ${agent.best.iteration}) has a structure Lean accepts, with ${agent.best.open} goal(s) left unproved`));
+        else if (agent.best?.summary) limitations.push(lt(`最接近的一稿卡在：${agent.best.summary}`, `The closest draft failed at: ${agent.best.summary}`));
+        if (agent.stopped === "cost") limitations.push(lt("达到本次费用上限后停止", "Stopped at this run's cost cap"));
+        return {
+          attempted: true,
+          success: false,
+          formal_statement,
+          failure_reason: lt("陈述通过了检查，但这次没有找到能通过 Lean 检查的证明", "The statement passed the checks, but no proof that Lean accepts was found this time"),
+          limitations: [...notes, lt(`已尝试：${tried.join("；")}`, `Tried: ${tried.join("; ")}`), ...limitations],
+        };
+      }
+      const whole = await scoped(() => proveWholeTheorem({
         sessionId,
         theoremName,
         theoremType,
         expectedSignature,
         problemText,
-        sketch: [
-          sketchOf(ctx.solution),
-          tooMany ? `Note: the statement ranges over about ${sizeText(cases!)} cases. Do NOT try decide / rfl / norm_num [Finset.filter] over the range: it cannot finish. Prove it structurally (e.g. Chinese remainder theorem, counting in cyclic groups, bijections).` : undefined,
-          proofHints(theoremType, { tooMany, huge: huge?.text }).join("\n"),
-        ]
-          .filter(Boolean)
-          .join("\n\n") || undefined,
+        sketch: hintText,
         premises: proverContext.block || undefined,
         config: { ...preset.wholeProof, useMathlib },
       }));

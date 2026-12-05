@@ -1362,7 +1362,9 @@ export default function Home() {
                           {leanProofAttempt.strategy && (
                             <span>
                               {tr("证明方式：", "Strategy: ")}
-                              {leanProofAttempt.strategy === "whole_proof"
+                              {leanProofAttempt.strategy === "agent"
+                                ? tr(`模型与 Lean 多轮往返（第 ${leanProofAttempt.rounds ?? "?"} 稿通过）`, `Model working with Lean over several turns (draft ${leanProofAttempt.rounds ?? "?"} accepted)`)
+                                : leanProofAttempt.strategy === "whole_proof"
                                 ? tr(
                                     `整体证明（${leanProofAttempt.attempts ?? "?"} 个候选 / ${leanProofAttempt.rounds ?? "?"} 轮）`,
                                     `Whole proof (${leanProofAttempt.attempts ?? "?"} candidates / ${leanProofAttempt.rounds ?? "?"} rounds)`,
@@ -1561,6 +1563,7 @@ function strategyLabel(strategy: string, tr: (zh: string, en: string) => string)
     order: tr("乘法阶（程序写出的证明）", "multiplicative orders (a proof the program wrote)"),
     bounded: tr("逐个检查（程序写出的证明）", "checked one by one (a proof the program wrote)"),
     whole_proof: tr("整体证明（模型写完整证明，Lean 验证）", "whole proof (the model writes it, Lean checks it)"),
+    agent: tr("模型与 Lean 多轮往返（写一稿、看报错、再改）", "the model working with Lean over several turns"),
     sketch: tr("骨架分解（子目标逐个证明）", "sketch and fill (subgoals proved one by one)"),
     stepwise: tr("分步搜索", "step-by-step search"),
   };

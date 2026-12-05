@@ -40,6 +40,8 @@ const okVerify = { ok: true, backend: "repl", axioms: { axioms: [] }, signatureM
 
 beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
+  // These cases are about the whole-proof loop (a native prover model, or LEAN_AGENT=off); the agent loop has its own below / in prover-agent.test.ts.
+  vi.stubEnv("LEAN_AGENT", "off");
   m.autoformalize.mockResolvedValue(GCD);
   m.checkLeanAvailable.mockResolvedValue({ ok: true });
   m.hammerTheorem.mockResolvedValue(undefined);

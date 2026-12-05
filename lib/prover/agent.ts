@@ -1,0 +1,310 @@
+/**
+ * Agent loop for writing a Lean proof: the model works on ONE proof over many turns — it writes a
+ * draft (unfinished parts as `sorry`), Lean checks it, the model reads the errors and the goals still
+ * open, looks lemmas up in Mathlib, and writes the next draft. The published systems that prove
+ * nearly all of PutnamBench (a general model in such a loop; with DeepSeek V4 at about $0.17 a
+ * problem) work this way; sampling a few whole proofs and repairing them once or twice
+ * (whole-proof.ts) does not get there.
+ *
+ * The protocol is plain text, so any OpenAI-compatible endpoint serves: a reply holds optional
+ * `SEARCH: …` lines and one ```lean block with the tactic proof. The program answers every reply
+ * with Lean's verdict on the block and the search results. Only a proof Lean accepts with the
+ * statement lock, no `sorry` and standard axioms counts.
+ */
+import type { ChatMessage } from "../llm/client";
+import { chatText, CostCapError } from "../llm/client";
+import { chatProverLimits, proverModelName } from "../llm/config";
+import { costCapReached } from "../llm/usage-tracker";
+import { assembleLeanSource } from "../lean/assemble";
+import { dropNoGoalTactics, formatVerificationFeedback, summarizeFailure } from "../lean/feedback";
+import { formatPremises, localHintsForUnknownIdentifiers, retrievePremises } from "../lean/premises";
+import type { LeanVerifyResult } from "../lean/sandbox";
+import { verifyLeanSource } from "../lean/sandbox";
+import { CancelledError, throwIfCancelled } from "../jobs";
+import { extractTactics } from "./whole-proof";
+
+export interface AgentConfig {
+  /** Drafts the model may write (LEAN_AGENT_ITERATIONS, default 24). */
+  iterations: number;
+  /** Wall-clock budget for the loop (LEAN_AGENT_BUDGET_MS, default 25 min). */
+  timeBudgetMs: number;
+  /** Full exchanges kept in the conversation; older ones are one line each (LEAN_AGENT_KEEP, default 3). */
+  keep: number;
+  /** Lemma searches answered per turn (default 3) and results per search (default 8). */
+  searches: number;
+  searchResults: number;
+  /** The same failure this many times in a row ends the loop (default 4). */
+  stall: number;
+  useMathlib: boolean;
+}
+
+export function loadAgentConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
+  const num = (name: string, dflt: number) => {
+    const raw = process.env[name];
+    const v = Number(raw);
+    return raw !== undefined && raw.trim() !== "" && Number.isFinite(v) && v > 0 ? v : dflt;
+  };
+  return {
+    iterations: Math.floor(overrides.iterations ?? num("LEAN_AGENT_ITERATIONS", 24)),
+    timeBudgetMs: overrides.timeBudgetMs ?? num("LEAN_AGENT_BUDGET_MS", 1_500_000),
+    keep: Math.max(1, Math.floor(overrides.keep ?? num("LEAN_AGENT_KEEP", 3))),
+    searches: overrides.searches ?? 3,
+    searchResults: overrides.searchResults ?? 8,
+    stall: overrides.stall ?? 4,
+    useMathlib: overrides.useMathlib ?? true,
+  };
+}
+
+/** Whether the model's proof step is the agent loop (LEAN_AGENT, default on; "off" = the whole-proof loop). */
+export function agentEnabled(): boolean {
+  return !/^(off|false|0)$/i.test(process.env.LEAN_AGENT ?? "");
+}
+
+export interface AgentStep {
+  iteration: number;
+  /** The draft's tactics ("" when the reply held no proof). */
+  tactics: string;
+  ok: boolean;
+  errors: number;
+  /** Goals left as `sorry`. */
+  open: number;
+  /** One line: the first error, or how many goals are open. */
+  summary: string;
+  searches: string[];
+}
+
+export interface AgentResult {
+  ok: boolean;
+  unavailable: boolean;
+  source?: string;
+  tactics?: string;
+  verification?: LeanVerifyResult;
+  steps: AgentStep[];
+  /** The draft that got furthest (no errors and fewest open goals first, then fewest errors). */
+  best?: AgentStep;
+  /** Why the loop ended without a proof. */
+  stopped?: "iterations" | "time" | "cost" | "stalled" | "no_reply";
+  model: string;
+  durationMs: number;
+}
+
+export interface AgentArgs {
+  sessionId: string;
+  theoremName: string;
+  theoremType: string;
+  expectedSignature?: string;
+  problemText?: string;
+  /** Informal proof / hints (the natural-language solution, the program's proof advice). */
+  sketch?: string;
+  /** Retrieved premises and recalled proofs (prompt block). */
+  premises?: string;
+  /** What was already tried without success, for the model to avoid. */
+  tried?: string[];
+  opens?: string[];
+  config?: Partial<AgentConfig>;
+  onProgress?: (p: { iteration: number; of: number; detail: string }) => void;
+  verify?: typeof verifyLeanSource;
+  /** The model call (tests). */
+  ask?: (messages: ChatMessage[], timeoutMs: number) => Promise<string>;
+  /** Lemma search (tests). */
+  search?: (query: string, k: number) => Promise<string>;
+}
+
+export const AGENT_SYSTEM = `You are proving one theorem in Lean 4 with Mathlib, working with the Lean compiler over many turns. You do not have to get it right at once: every draft you send is compiled and you get Lean's errors and the goals that are still open.
+
+How to reply — every turn:
+1. (optional) Up to 3 lines \`SEARCH: <words or a lemma-name fragment>\` to look lemmas up in Mathlib. Results come with the next message. Search instead of guessing a lemma name.
+2. A short plan (a few lines): what the last feedback showed and what you change now.
+3. Exactly one \`\`\`lean code block with the COMPLETE tactic proof as it stands — only the tactics that go after \`:= by\`, not the theorem statement. Never change the statement.
+
+How to work:
+- First get the structure accepted: state the main intermediate facts as \`have name : statement := by sorry\` and close the goal from them. A draft whose only problem is \`sorry\` is progress: Lean then shows every open goal exactly.
+- Then replace the \`sorry\`s one or two at a time. Keep what already compiles word for word; change only what the feedback is about.
+- Read the goal Lean prints, not the goal you expect. If a tactic fails, look at the hypotheses and the target in the message.
+- When a step resists twice, do not repeat it with small changes: split it into smaller \`have\` steps, or take another route for that step.
+- Closing tactics to try on small goals: \`norm_num\`, \`simp\`, \`omega\` (linear ℕ/ℤ), \`linarith\`, \`nlinarith [sq_nonneg (a - b), …]\`, \`positivity\`, \`ring\`, \`field_simp\`, \`decide\`, \`gcongr\`, \`exact?\` is not available.
+- Lean 4 Mathlib syntax only (no Lean 3: no \`begin … end\`, no \`cases h with x hx\`; use \`obtain ⟨x, hx⟩ := h\`, \`rcases\`, \`intro\`, \`constructor\`, \`refine ⟨_, _⟩\`).
+- Not allowed: \`sorry\` in the final proof, \`axiom\`, \`native_decide\`, \`#eval\`, redefining the theorem.
+
+The proof is finished only when Lean accepts it with no \`sorry\`. You will be told when it does.`;
+
+/** `SEARCH:` lines of a reply (outside the code block), at most `max`. */
+export function searchQueries(reply: string, max = 3): string[] {
+  const outside = reply.replace(/```[\s\S]*?```/g, "");
+  const out: string[] = [];
+  for (const m of outside.matchAll(/^\s*(?:[-*]\s*)?SEARCH\s*[:：]\s*(.+)$/gim)) {
+    const q = m[1].trim().replace(/^`|`$/g, "").slice(0, 120);
+    if (q && !out.includes(q)) out.push(q);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** The first task message. */
+export function agentTask(args: Pick<AgentArgs, "theoremName" | "theoremType" | "problemText" | "sketch" | "premises" | "tried" | "opens">): string {
+  const parts = [
+    `Theorem to prove:\n\n\`\`\`lean\n${args.opens?.length ? `open ${args.opens.join(" ")} in\n` : ""}theorem ${args.theoremName} ${args.theoremType} := by\n  sorry\n\`\`\``,
+  ];
+  if (args.problemText?.trim()) parts.push(`The problem it formalizes:\n${args.problemText.trim().slice(0, 3000)}`);
+  if (args.sketch?.trim()) parts.push(`An informal solution and advice (may help; the Lean proof need not follow it line by line):\n${args.sketch.trim().slice(0, 6000)}`);
+  if (args.premises?.trim()) parts.push(args.premises.trim().slice(0, 5000));
+  if (args.tried?.length) parts.push(`Already tried without success (do not rely on these alone): ${args.tried.join("; ").slice(0, 1500)}`);
+  parts.push("Send your first draft.");
+  return parts.join("\n\n");
+}
+
+/** Smaller is further along: a draft with errors is behind any draft without. */
+function rank(s: AgentStep): number {
+  if (!s.tactics) return Number.MAX_SAFE_INTEGER;
+  return s.errors > 0 ? 1_000_000 + s.errors * 1000 + s.open : s.open;
+}
+
+/** One line of an earlier exchange, for the conversation's memory. */
+function memoryLine(s: AgentStep): string {
+  const what = !s.tactics ? "no proof in the reply" : s.errors ? `${s.errors} error(s): ${s.summary}` : `compiled with ${s.open} goal(s) still \`sorry\``;
+  return `Draft ${s.iteration}: ${what}`;
+}
+
+export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
+  const cfg = loadAgentConfig(args.config);
+  const verify = args.verify ?? verifyLeanSource;
+  const started = Date.now();
+  const left = () => cfg.timeBudgetMs - (Date.now() - started);
+  const limits = chatProverLimits();
+  const model = proverModelName();
+  const ask =
+    args.ask ??
+    ((messages: ChatMessage[], timeoutMs: number) =>
+      chatText({ role: "prover", messages, temperature: 0.3, noCache: true, maxTokens: limits.maxTokens, timeoutMs, timeoutIsLimit: "the agent loop's time budget" }));
+  const search =
+    args.search ??
+    (async (query: string, k: number) => {
+      const found = await retrievePremises(query, { k }).catch(() => []);
+      return found.length ? formatPremises(found, `Mathlib search "${query}"`) : `Mathlib search "${query}": nothing found — try other words or a shorter name fragment.`;
+    });
+  const assemble = (tactics: string) =>
+    assembleLeanSource({ theoremName: args.theoremName, theoremType: args.theoremType, stepCodes: [tactics], useMathlib: cfg.useMathlib, opens: args.opens });
+
+  const steps: AgentStep[] = [];
+  const exchanges: { reply: string; feedback: string }[] = [];
+  let best: AgentStep | undefined;
+  let bestTactics = "";
+  let same = 0;
+  let lastSummary = "";
+  const end = (partial: Partial<AgentResult>): AgentResult => ({ ok: false, unavailable: false, steps, best, model, durationMs: Date.now() - started, ...partial });
+
+  const system: ChatMessage = { role: "system", content: AGENT_SYSTEM };
+  const task: ChatMessage = { role: "user", content: agentTask(args) };
+
+  for (let i = 1; i <= cfg.iterations; i++) {
+    throwIfCancelled();
+    if (costCapReached()) return end({ stopped: "cost" });
+    if (left() < 20_000) return end({ stopped: "time" });
+
+    // The conversation: the task, one line per older draft, the furthest draft when it is not among
+    // the recent ones, and the last few exchanges in full.
+    const recent = exchanges.slice(-cfg.keep);
+    const older = steps.slice(0, Math.max(0, steps.length - recent.length));
+    const messages: ChatMessage[] = [system, task];
+    if (older.length) {
+      const keepBest = best && older.includes(best) && bestTactics ? `\n\nThe draft that got furthest so far (draft ${best.iteration}):\n\`\`\`lean\n${bestTactics}\n\`\`\`` : "";
+      messages.push({ role: "assistant", content: "(earlier drafts, summarized)" }, { role: "user", content: `Earlier drafts:\n${older.map(memoryLine).join("\n")}${keepBest}` });
+    }
+    for (const e of recent) messages.push({ role: "assistant", content: e.reply }, { role: "user", content: e.feedback });
+
+    args.onProgress?.({ iteration: i, of: cfg.iterations, detail: `asking ${model}` });
+    let reply: string;
+    try {
+      reply = await ask(messages, Math.max(20_000, Math.min(limits.timeoutMs ?? 300_000, left())));
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+      if (e instanceof CostCapError) return end({ stopped: "cost" });
+      // One failed call is not the end of the loop; two in a row are.
+      if (steps.length && steps[steps.length - 1].summary === "the model did not answer") return end({ stopped: "no_reply" });
+      const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "the model did not answer", searches: [] };
+      steps.push(step);
+      exchanges.push({ reply: "(no reply)", feedback: "Your last reply did not arrive. Send the complete proof draft again in one ```lean block." });
+      if (steps.length === 1 && cfg.iterations === 1) return end({ stopped: "no_reply" });
+      continue;
+    }
+
+    const queries = searchQueries(reply, cfg.searches);
+    const found = (await Promise.all(queries.map((q) => search(q, cfg.searchResults).catch(() => `Mathlib search "${q}": failed.`)))).join("\n\n");
+    // Prose alone is not a draft: the proof comes in a code block.
+    let tactics = /```/.test(reply) ? (extractTactics(reply, args.theoremName)?.trim() ?? "") : "";
+
+    if (!tactics) {
+      const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "no proof in the reply", searches: queries };
+      steps.push(step);
+      exchanges.push({ reply, feedback: [found, "There was no ```lean block with a proof in your reply. Send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`)."].filter(Boolean).join("\n\n") });
+      continue;
+    }
+
+    args.onProgress?.({ iteration: i, of: cfg.iterations, detail: "checking with Lean" });
+    const hasSorry = /\bsorry\b/.test(tactics);
+    let source = assemble(tactics);
+    let result = hasSorry
+      ? await verify(args.sessionId, source, { allowSorry: true })
+      : await verify(args.sessionId, source, { theoremName: args.theoremName, expectedSignature: args.expectedSignature });
+    if (result.status === "unavailable") return end({ unavailable: true });
+    // Lean ran out of time: once more (a worker that had just started was still loading Mathlib);
+    // the second time it is the draft — some tactic is too expensive — and the model is told so.
+    const timedOut = (r: LeanVerifyResult) => !r.ok && r.messages.some((m) => /REPL command timed out|worker .* was killed/.test(m.message));
+    let tooSlow = false;
+    if (timedOut(result) && left() > 60_000) {
+      result = hasSorry
+        ? await verify(args.sessionId, source, { allowSorry: true })
+        : await verify(args.sessionId, source, { theoremName: args.theoremName, expectedSignature: args.expectedSignature });
+      tooSlow = timedOut(result);
+    }
+
+    // Tactics after a block was already finished are dead weight: drop them and look again.
+    if (!result.ok && !hasSorry) {
+      const shorter = dropNoGoalTactics(result, source, tactics);
+      if (shorter && shorter !== tactics) {
+        const again = await verify(args.sessionId, assemble(shorter), { theoremName: args.theoremName, expectedSignature: args.expectedSignature });
+        if (again.status !== "unavailable") {
+          tactics = shorter;
+          source = assemble(shorter);
+          result = again;
+        }
+      }
+    }
+
+    const errors = result.messages.filter((m) => m.severity === "error").length + (result.rejected ? 1 : 0);
+    const open = hasSorry ? Math.max(result.sorries.length, 1) : 0;
+    const ok = result.ok && !hasSorry;
+    const summary = ok ? "" : errors ? summarizeFailure(result) : hasSorry ? `${open} goal(s) still open` : summarizeFailure(result);
+    const step: AgentStep = { iteration: i, tactics, ok, errors, open, summary, searches: queries };
+    steps.push(step);
+    if (!best || rank(step) < rank(best)) {
+      best = step;
+      bestTactics = tactics;
+    }
+    if (ok) return end({ ok: true, source, tactics, verification: result, best: step });
+
+    same = summary === lastSummary ? same + 1 : 1;
+    lastSummary = summary;
+
+    const unknown = [...result.messages.map((m) => m.message).join("\n").matchAll(/[Uu]nknown (?:identifier|constant) [`']([^`']+)[`']/g)].map((m) => m[1]);
+    const hints = unknown.length ? await localHintsForUnknownIdentifiers([...new Set(unknown)].slice(0, 4)).catch(() => "") : "";
+    const body = tooSlow ? "" : formatVerificationFeedback(result, source, { maxChars: 7000 });
+    const verdict =
+      errors === 0 && hasSorry
+        ? `Lean accepted the structure of draft ${i}; ${open} goal(s) are still \`sorry\`. Replace them, one or two at a time, and keep the rest word for word.`
+        : errors === 0
+          ? `Lean did not accept draft ${i} as a proof of the statement.`
+          : tooSlow
+            ? `Lean did not finish checking draft ${i} within its time limit, twice: some tactic in it is too expensive (a \`decide\`, \`simp\`, \`norm_num\` or \`nlinarith\` over something large, or a search that does not end). Find it and replace it with explicit steps.`
+            : `Draft ${i} does not compile yet.`;
+    const nudge =
+      same >= 2
+        ? `This is the same failure ${same} times in a row. Do not adjust that line again: split the step into smaller \`have\` steps (leave them as \`sorry\` first to see their goals) or take another route for it.`
+        : "";
+    const leftOver = `(${cfg.iterations - i} draft(s) left.)`;
+    exchanges.push({ reply, feedback: [verdict, body, hints, found, nudge, leftOver].filter(Boolean).join("\n\n") });
+
+    if (same >= cfg.stall) return end({ stopped: "stalled" });
+  }
+  return end({ stopped: "iterations" });
+}
