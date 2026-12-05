@@ -20,7 +20,41 @@ export interface CandidateCheck {
   terms_verified?: number;
 }
 
+/**
+ * The search is for the values of ONE number in a range. A problem that is not that — several
+ * unknowns ("all pairs (x, y)"), no range to walk — is not answered here: the caller solves it as a
+ * computation. (A session: 5^x − 2^y = 1 with parameter "(x, y)" and range [1, 0] — no candidate
+ * checked, answer "无解" marked cross-validated, while the analysis itself named (1, 2); the next
+ * solve of the same problem got a range of 100 and asked the model about every value in turn.)
+ */
+export class FindAllNotApplicable extends Error {
+  constructor(public readonly reason: "several_unknowns" | "no_range" | "no_candidates") {
+    super(`find-all search not applicable: ${reason}`);
+    this.name = "FindAllNotApplicable";
+  }
+}
+
+/** One plain name: `m`, `k`, `n_0` — not `(x, y)`, `x, y`, `x and y`, `a/b`. */
+export function singleParameter(parameter: string | undefined): boolean {
+  if (!parameter) return true;
+  const p = parameter.replace(/\$/g, "").trim();
+  return /^[A-Za-z\u0370-\u03FF][\w']{0,11}$/.test(p);
+}
+
+/** How many candidates the model is asked about one by one (FIND_ALL_MODEL_CHECKS, default 12) and for how long (FIND_ALL_BUDGET_MS, default 4 min). */
+function modelCheckLimits(): { checks: number; budgetMs: number } {
+  const num = (name: string, dflt: number) => {
+    const v = Number(process.env[name]);
+    return process.env[name]?.trim() && Number.isFinite(v) && v >= 0 ? v : dflt;
+  };
+  return { checks: Math.floor(num("FIND_ALL_MODEL_CHECKS", 12)), budgetMs: num("FIND_ALL_BUDGET_MS", 240_000) };
+}
+
 export interface FindAllResult {
+  /** Every candidate was checked by computation (not by asking the model). */
+  deterministic: boolean;
+  /** Candidates of the range the model was not asked about (the limit on one-by-one checks). */
+  unchecked: number;
   answer: string;
   valid_values: string[];
   checked_range: string;
@@ -189,7 +223,9 @@ export async function solveFindAll(args: {
   problemText: string;
   hints?: FindAllHints;
   searchRange?: { min: number; max: number };
+  onProgress?: (detail: string) => void;
 }): Promise<FindAllResult> {
+  if (!singleParameter(args.hints?.parameter)) throw new FindAllNotApplicable("several_unknowns");
   const engine = new ComputeEngine();
   const sympyAvailable = await engine.isAvailable();
 
@@ -226,6 +262,8 @@ ${sympyAvailable ? "- SymPy compute engine is available for symbolic computation
   // Step 2: Determine search range
   const searchMin = args.searchRange?.min ?? parseNumber(analysis.search_lower_bound, 2);
   const searchMax = args.searchRange?.max ?? parseNumber(analysis.search_upper_bound, 100);
+
+  if (!(searchMin <= searchMax)) throw new FindAllNotApplicable("no_range");
 
   // Merge LLM candidates with systematic range
   const llmCandidates = new Set(analysis.candidate_values.map((v) => v.trim()));
@@ -264,6 +302,17 @@ ${sympyAvailable ? "- SymPy compute engine is available for symbolic computation
   const sortedCandidates = [...allCandidates].sort(
     (a, b) => Number(a) - Number(b),
   );
+  if (!sortedCandidates.length) throw new FindAllNotApplicable("no_candidates");
+  const limits = modelCheckLimits();
+  const startedAt = Date.now();
+  // The model is asked about few candidates: its own first, then the smallest of the range.
+  const forModel = new Set<string>();
+  for (const c of [...sortedCandidates.filter((c) => llmCandidates.has(c)), ...sortedCandidates]) {
+    if (forModel.size >= limits.checks) break;
+    forModel.add(c);
+  }
+  let byModel = 0;
+  let unchecked = 0;
 
   // Check if we can use deterministic computation
   const hasRecurrenceSpec =
@@ -306,7 +355,13 @@ ${sympyAvailable ? "- SymPy compute engine is available for symbolic computation
       continue;
     }
 
-    // Fall back to LLM verification
+    // Fall back to LLM verification — for the few picked candidates, inside the time budget
+    if (!forModel.has(candidate) || Date.now() - startedAt > limits.budgetMs) {
+      unchecked++;
+      continue;
+    }
+    byModel++;
+    args.onProgress?.(lt(`验证候选值 ${paramName} = ${candidate}（第 ${byModel} / ${forModel.size} 个）`, `Checking ${paramName} = ${candidate} (${byModel} of ${forModel.size})`));
     try {
       const verification = await chatJson({
         system: FIND_ALL_VERIFY_SYSTEM,
@@ -319,6 +374,8 @@ ${analysis.verification_method ? `Suggested verification method: ${analysis.veri
         schema: verifySchema,
         schemaName: "findAllVerify",
         temperature: 0,
+        reasoningEffort: "low",
+        timeoutMs: 90_000,
       });
 
       candidates.push({
@@ -356,7 +413,7 @@ ${analysis.verification_method ? `Suggested verification method: ${analysis.veri
 Verified solutions: ${validValues.join(", ")} (all values of ${args.hints?.parameter ?? "m"} that satisfy the condition)
 
 Search range checked: ${searchMin} to ${searchMax}
-Candidates checked: ${sortedCandidates.length} values
+Candidates checked: ${candidates.length} values${unchecked ? ` (${unchecked} more values of the range were NOT checked one by one — the argument must cover them)` : ""}
 
 Necessary conditions derived:
 ${analysis.necessary_conditions.map((c) => `- ${c}`).join("\n")}
@@ -379,7 +436,9 @@ Provide a completeness argument explaining why these are the ONLY solutions.`,
     lt(`**分析问题**：${analysis.analysis}`, `**Analysis**: ${analysis.analysis}`),
     lt(`**必要条件**：\n${analysis.necessary_conditions.map((c, i) => `${i + 1}. ${c}`).join("\n")}`, `**Necessary conditions**:\n${analysis.necessary_conditions.map((c, i) => `${i + 1}. ${c}`).join("\n")}`),
     lt(`**搜索范围**：${args.hints?.parameter ?? "m"} ∈ [${searchMin}, ${searchMax}]`, `**Search range**: ${args.hints?.parameter ?? "m"} ∈ [${searchMin}, ${searchMax}]`),
-    lt(`**候选值**：共检查 ${sortedCandidates.length} 个候选值`, `**Candidates**: ${sortedCandidates.length} values checked`),
+    unchecked
+      ? lt(`**候选值**：逐一检查了 ${candidates.length} 个候选值；范围内另有 ${unchecked} 个没有逐一检查，由完备性论证覆盖`, `**Candidates**: ${candidates.length} values checked one by one; ${unchecked} more in the range were not, and are covered by the completeness argument`)
+      : lt(`**候选值**：共检查 ${candidates.length} 个候选值`, `**Candidates**: ${candidates.length} values checked`),
     lt(`**验证结果**：满足条件的值为 ${validValues.join(", ")}`, `**Verification**: the values satisfying the condition are ${validValues.join(", ")}`),
     lt(`**完备性论证**：${completenessResult.completeness_argument}`, `**Completeness argument**: ${completenessResult.completeness_argument}`),
   ];
@@ -389,13 +448,15 @@ Provide a completeness argument explaining why these are the ONLY solutions.`,
     : lt("无解", "No solution");
 
   return {
+    deterministic: byModel === 0 && unchecked === 0,
+    unchecked,
     answer: answerStr,
     valid_values: validValues,
     checked_range: `[${searchMin}, ${searchMax}]`,
     candidates,
     completeness_argument: completenessResult.completeness_argument,
     solution_steps: solutionSteps,
-    confidence: validValues.length > 0 ? 0.9 : 0.5,
+    confidence: unchecked ? 0.5 : validValues.length > 0 ? 0.9 : 0.5,
   };
 }
 

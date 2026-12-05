@@ -20,7 +20,7 @@ Solving, question generation and marking for students and teachers, with Lean 4 
 | Lean | Lean 4 + Mathlib v4.33.1 + Batteries + Aesop; verification via persistent `leanprover-community/repl` workers (env reuse, sorry goals, tactic mode, axiom + statement checks), `lake env lean` fallback |
 | Compute | Python SymPy HTTP microservice (9 endpoints) |
 | State | Sessions in SQLite (`.data/sessions.db`, each owned by a user; JSON files with SESSION_BACKEND=json), in-memory cache |
-| Tests | Vitest 5 (199 test files) |
+| Tests | Vitest 5 (200 test files) |
 
 ## Project Structure
 
@@ -363,7 +363,7 @@ lib/
     cross-validate.ts               # Result cross-validation (tolerance clustering)
     reconcile.ts                    # Program answer vs the written solution's \boxed answer (optimization handlers): a disagreement is re-checked (resolveConflict), reported in `checks` and no longer cross-validated; the solution is rewritten when it argues for the losing answer (a "how many triangles in the drawing" question was once extracted as "2 positive integers summing to 3" → 2, the solution counted 18)
     optimization-solver.ts          # Deterministic optimization search
-    find-all-solver.ts              # Systematic find-all-values + completeness proof
+    find-all-solver.ts              # Systematic find-all-values + completeness proof; the search is for the values of ONE number in a range, and says so when a problem is not that (FindAllNotApplicable: a parameter that names several unknowns — singleParameter refuses `(x, y)` before any model call —, a range with nothing in it, no candidate): both solve routes then say "这道题不是程序的穷举搜索能处理的结构…，改按计算题求解" and run the computational handler. A session ("all pairs (x, y) with 5^x − 2^y = 1"): parameter "(x, y)", range [1, 0], 0 candidates checked → answer "无解" marked cross-validated while the analysis itself named (1, 2); the next solve of the same problem got a range of 100 and asked the model about every value in turn, at high effort, until the user gave up ("解题超时"). Candidates the program cannot compute are asked of the model for at most FIND_ALL_MODEL_CHECKS (12: the model's own candidates first, then the smallest) at low effort, 90 s each, within FIND_ALL_BUDGET_MS (4 min), with a progress line per candidate; the rest are counted (`unchecked`), named in the steps and handed to the completeness argument as not checked; `deterministic` (every candidate computed) is what the routes now report as cross_validated — it used to be `true` always
     sympy-bridge.ts                 # HTTP client to Python compute server
   search/
     priority-queue.ts               # Generic min-heap priority queue

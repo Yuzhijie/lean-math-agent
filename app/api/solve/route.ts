@@ -10,7 +10,7 @@ import { classifyProblem } from "@/lib/llm/classify-problem";
 import { solveComputational } from "@/lib/compute/solver";
 import { solveOptimization } from "@/lib/compute/optimization-solver";
 import { reconcileWithSolution } from "@/lib/compute/reconcile";
-import { solveFindAll } from "@/lib/compute/find-all-solver";
+import { FindAllNotApplicable, solveFindAll } from "@/lib/compute/find-all-solver";
 import { tryExtractOptimizationStructure } from "@/lib/llm/optimization-extract";
 import { generateNLSolution } from "@/lib/llm/nl-solution";
 import { runTheoremPipeline, type TheoremPipelineOptions } from "@/lib/pipeline/theorem-pipeline";
@@ -437,11 +437,20 @@ async function handleFindAllProblem(
   updateSession(session.id, { pipeline_stage: "computing" });
   events.push({ stage: "computing", detail: lt("开始穷举搜索...", "Starting exhaustive search...") });
 
-  const findAllResult = await solveFindAll({
-    problemText: session.problem_text,
-    hints: findHints,
-    searchRange: opts.find_all_search_range,
-  });
+  let findAllResult: Awaited<ReturnType<typeof solveFindAll>>;
+  try {
+    findAllResult = await solveFindAll({
+      problemText: session.problem_text,
+      hints: findHints,
+      searchRange: opts.find_all_search_range,
+      onProgress: (detail) => events.push({ stage: "computing", detail: detail }),
+    });
+  } catch (e) {
+    if (!(e instanceof FindAllNotApplicable)) throw e;
+    // several unknowns, or no range to walk: solved as a computation — never "no solution" from an empty search
+    events.push({ stage: "computing", detail: lt("这道题不是程序的穷举搜索能处理的结构（要找的不是单个数在一个范围里的取值），改按计算题求解", "The problem is not of the kind the exhaustive search handles (not the values of one number in a range); solving it as a computation") });
+    return handleComputationalProblem(session, opts, events);
+  }
 
   updateSession(session.id, {
     pipeline_stage: "computing",
@@ -449,7 +458,7 @@ async function handleFindAllProblem(
       answer: findAllResult.answer,
       answer_exact: findAllResult.answer,
       answer_decimal: findAllResult.answer,
-      cross_validated: true,
+      cross_validated: findAllResult.deterministic,
       methods_used: ["find_all_search"],
       solution_steps: findAllResult.solution_steps,
     },
