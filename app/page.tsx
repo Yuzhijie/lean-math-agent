@@ -1426,6 +1426,18 @@ export default function Home() {
                         </div>
                       )}
 
+                      {leanProofAttempt.model_offer?.hard && !leanProofAttempt.success && (
+                        <div data-testid="lean-hard-warning" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+                          <div className="font-medium text-amber-600 dark:text-amber-400">
+                            {tr(`这道题看起来是已知的深定理：${leanProofAttempt.model_offer.hard.name}`, `This looks like a known deep theorem: ${leanProofAttempt.model_offer.hard.name}`)}
+                          </div>
+                          <div className="mt-1 text-muted-foreground">
+                            {leanProofAttempt.model_offer.hard.reason && <MathText text={`${leanProofAttempt.model_offer.hard.reason} `} />}
+                            {tr("让模型尝试多半证不出，还会花掉几十分钟和相应的费用。这个判断由通用模型给出，可能有误，是否尝试由你决定。", "The model will most likely not prove it, and trying takes tens of minutes and the cost that goes with them. This judgement comes from the general model and may be wrong; whether to try is up to you.")}
+                          </div>
+                        </div>
+                      )}
+
                       {leanProofAttempt.model_offer && !leanProofAttempt.success && (
                         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
                           <span className="text-muted-foreground">
@@ -1455,7 +1467,7 @@ export default function Home() {
                             loading={busy === "lean-attempt"}
                           >
                             <Play className="h-3.5 w-3.5" />
-                            {busy === "lean-attempt" ? tr("证明中…", "Proving…") : leanProofAttempt.model_offer.free ? tr("用本地模型尝试（免费）", "Try the local model (free)") : tr("用模型尝试（收费）", "Try with the model (costs)")}
+                            {busy === "lean-attempt" ? tr("证明中…", "Proving…") : leanProofAttempt.model_offer.free ? tr("用本地模型尝试（免费）", "Try the local model (free)") : leanProofAttempt.model_offer.hard ? tr("仍然用模型尝试（收费）", "Try with the model anyway (costs)") : tr("用模型尝试（收费）", "Try with the model (costs)")}
                           </Button>
                         </div>
                       )}

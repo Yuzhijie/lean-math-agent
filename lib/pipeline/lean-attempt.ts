@@ -32,6 +32,7 @@ import { replayRecalled } from "../prover/replay";
 import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
 import { agentEnabled, proveByAgent } from "../prover/agent";
+import { knownHardTheorem } from "../prover/known-theorem";
 import { proverPromptStyle } from "../llm/config";
 import { proveBySketch } from "../prover/sketch";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
@@ -843,7 +844,9 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
     if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
       const local = !!freeProverModel();
-      const offer = { ...modelOffer(), ...(local ? { free: true } : {}) };
+      // A known deep theorem? Said next to the button, before 40 minutes of a paid model go into it.
+      const hard = await knownHardTheorem({ problemText, statement: formal_statement ?? `theorem ${theoremName} ${theoremType}` });
+      const offer = { ...modelOffer(), ...(local ? { free: true } : {}), ...(hard ? { hard } : {}) };
       return {
         attempted: true,
         success: false,

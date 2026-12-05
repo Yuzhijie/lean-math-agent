@@ -374,7 +374,7 @@ export interface LeanProofAttempt {
    * The program's own routes failed and the model has not been asked: it may be, at a cost
    * (the model that would write the proofs and its price in USD per million tokens, when known).
    */
-  model_offer?: { model: string; price?: { input: number; output: number }; free?: boolean };
+  model_offer?: { model: string; price?: { input: number; output: number }; free?: boolean; /** The problem looks like a known deep theorem (lib/prover/known-theorem.ts): the model will most likely not prove it. */ hard?: { name: string; reason: string } };
 }
 
 // ── Generated Problem ────────────────────────────────────────────────

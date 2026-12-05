@@ -16,6 +16,7 @@ const m = vi.hoisted(() => ({
   rememberRepair: vi.fn(),
   proveBySketch: vi.fn(),
   proveByAgent: vi.fn(),
+  knownHardTheorem: vi.fn(),
 }));
 
 vi.mock("@/lib/llm/autoformalize", () => ({ autoformalize: m.autoformalize }));
@@ -26,6 +27,7 @@ vi.mock("@/lib/prover/whole-proof", () => ({ proveWholeTheorem: m.proveWholeTheo
 vi.mock("@/lib/prover/context", () => ({ buildProverContext: m.buildProverContext, rememberVerifiedProof: m.rememberVerifiedProof }));
 vi.mock("@/lib/prover/sketch", () => ({ proveBySketch: m.proveBySketch }));
 vi.mock("@/lib/prover/agent", async (orig) => ({ ...(await orig<typeof import("@/lib/prover/agent")>()), proveByAgent: m.proveByAgent }));
+vi.mock("@/lib/prover/known-theorem", () => ({ knownHardTheorem: m.knownHardTheorem }));
 vi.mock("@/lib/prover/replay", () => ({ replayRecalled: m.replayRecalled }));
 vi.mock("@/lib/lean/proof-memory", () => ({ rememberRepair: m.rememberRepair }));
 
@@ -207,6 +209,21 @@ describe("the program first, the model only when asked", () => {
     expect(a.success).toBe(true);
     expect(a.strategy).toBe("whole_proof");
     expect(a.model_offer).toBeUndefined();
+  });
+
+  it("the offer says when the problem looks like a known deep theorem — and only the offer asks", async () => {
+    const plain = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.knownHardTheorem).toHaveBeenCalledTimes(1);
+    expect(m.knownHardTheorem.mock.calls[0][0]).toMatchObject({ problemText: expect.stringContaining("p"), statement: expect.stringContaining("theorem gcd_two_powers") });
+    expect(plain.model_offer?.hard).toBeUndefined();
+    m.knownHardTheorem.mockResolvedValue({ name: "Ramanujan–Nagell theorem", reason: "needs unique factorization in ℚ(√−7)" });
+    const hard = await attemptLeanFormalization("p", { answer: "1", prover: "program", previous: plain });
+    expect(hard.model_offer).toMatchObject({ hard: { name: "Ramanujan–Nagell theorem", reason: "needs unique factorization in ℚ(√−7)" } });
+    // the model's own run does not ask again
+    m.knownHardTheorem.mockClear();
+    m.proveWholeTheorem.mockResolvedValue({ ok: false, unavailable: false, rounds: 1, candidates: [] });
+    await attemptLeanFormalization("p", { answer: "1", prover: "model", previous: hard });
+    expect(m.knownHardTheorem).not.toHaveBeenCalled();
   });
 
   it("asked for the model: it works with Lean over several turns (the agent loop), not a few whole proofs", async () => {
