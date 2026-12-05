@@ -131,7 +131,7 @@ export interface AgentArgs {
 export const AGENT_SYSTEM = `You are proving one theorem in Lean 4 with Mathlib, working with the Lean compiler over many turns. You do not have to get it right at once: every draft you send is compiled and you get Lean's errors and the goals that are still open.
 
 How to reply — every turn:
-1. (optional) Up to 3 lines \`SEARCH: <words or a lemma-name fragment>\` to look lemmas up in Mathlib. Results come with the next message. Search instead of guessing a lemma name.
+1. (optional) Up to 3 lines \`SEARCH: <words or a lemma-name fragment>\` to look lemmas up in Mathlib. Results come with the next message. Search instead of guessing a lemma name. A reply with only SEARCH lines is fine now and then — the results come back at once and it does not use up a draft — but the search only knows Mathlib's lemma names and statements: it has no papers and no named theorems Mathlib lacks, and asking the same thing twice returns the same.
 2. A short plan (a few lines): what the last feedback showed and what you change now.
 3. Exactly one \`\`\`lean code block with the COMPLETE tactic proof as it stands — only the tactics that go after \`:= by\`, not the theorem statement. Never change the statement.
 
@@ -226,7 +226,11 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     assembleLeanSource({ theoremName: args.theoremName, theoremType: args.theoremType, stepCodes: [tactics], useMathlib: cfg.useMathlib, opens: args.opens });
 
   const steps: AgentStep[] = [];
-  const exchanges: { reply: string; feedback: string }[] = [];
+  const exchanges: { reply: string; feedback: string; draft: boolean }[] = [];
+  // Replies that only look lemmas up are answered at once and are no draft — up to this many a run.
+  const LOOKUPS = 8;
+  let lookups = 0;
+  const asked = new Set<string>();
   let best: AgentStep | undefined;
   let bestTactics = "";
   let same = 0;
@@ -248,7 +252,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     // The conversation: the task, one line per older draft, the furthest draft when it is not among
     // the recent ones, and the last few exchanges in full.
     const recent = exchanges.slice(-cfg.keep);
-    const older = steps.slice(0, Math.max(0, steps.length - recent.length));
+    const older = steps.slice(0, Math.max(0, steps.length - recent.filter((e) => e.draft).length));
     const messages: ChatMessage[] = [system, task];
     if (older.length) {
       const keepBest = best && older.includes(best) && bestTactics ? `\n\nThe draft that got furthest so far (draft ${best.iteration}):\n\`\`\`lean\n${bestTactics}\n\`\`\`` : "";
@@ -268,7 +272,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
       if (steps.length && steps[steps.length - 1].summary === "the model did not answer") return end({ stopped: "no_reply" });
       const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "the model did not answer", searches: [] };
       steps.push(step);
-      exchanges.push({ reply: "(no reply)", feedback: "Your last reply did not arrive. Send the complete proof draft again in one ```lean block." });
+      exchanges.push({ reply: "(no reply)", draft: true, feedback: "Your last reply did not arrive. Send the complete proof draft again in one ```lean block." });
       if (steps.length === 1 && cfg.iterations === 1) return end({ stopped: "no_reply" });
       continue;
     }
@@ -279,10 +283,25 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
     // Prose alone is not a draft: the proof comes in a code block.
     let tactics = /```/.test(reply) ? (extractTactics(reply, args.theoremName)?.trim() ?? "") : "";
 
+    if (!tactics && queries.length && lookups < LOOKUPS) {
+      // The model looked lemmas up and waits for the answer (a session: 8 of 18 "drafts" were such
+      // replies, each told "there was no proof in your reply"): answered at once, and no draft.
+      lookups++;
+      const again = queries.every((q) => asked.has(q.toLowerCase()));
+      queries.forEach((q) => asked.add(q.toLowerCase()));
+      const note = again
+        ? "You have searched this before and the answer is the same. What the search does not find, Mathlib does not offer under those words: prove the step from the lemmas you have, or take another route."
+        : lookups >= LOOKUPS
+          ? "That was the last search-only reply of this run; from now on send SEARCH lines together with a draft."
+          : "";
+      exchanges.push({ reply, draft: false, feedback: [found, note, "Now send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`)."].filter(Boolean).join("\n\n") });
+      i--;
+      continue;
+    }
     if (!tactics) {
       const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "no proof in the reply", searches: queries };
       steps.push(step);
-      exchanges.push({ reply, feedback: [found, "There was no ```lean block with a proof in your reply. Send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`)."].filter(Boolean).join("\n\n") });
+      exchanges.push({ reply, draft: true, feedback: [found, "There was no ```lean block with a proof in your reply. Send the complete tactic proof as it stands in one ```lean block (unfinished parts as `sorry`)."].filter(Boolean).join("\n\n") });
       continue;
     }
 
@@ -348,7 +367,7 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
         ? `This is the same failure ${same} times in a row. Do not adjust that line again: split the step into smaller \`have\` steps (leave them as \`sorry\` first to see their goals) or take another route for it.`
         : "";
     const leftOver = `(${cfg.iterations - i} draft(s) left.)`;
-    exchanges.push({ reply, feedback: [verdict, body, hints, found, nudge, leftOver].filter(Boolean).join("\n\n") });
+    exchanges.push({ reply, draft: true, feedback: [verdict, body, hints, found, nudge, leftOver].filter(Boolean).join("\n\n") });
 
     if (same >= cfg.stall) return end({ stopped: "stalled" });
   }

@@ -100,6 +100,20 @@ describe("the agent loop", () => {
     vi.unstubAllEnvs();
   });
 
+  it("answers a reply that only looks lemmas up at once, without spending a draft", async () => {
+    const s = script(["SEARCH: Ramanujan Nagell", "SEARCH: ramanujan nagell", lean("omega")], [good]);
+    const r = await proveByAgent({ ...base, ...s, config: { iterations: 1 } });
+    expect(r.ok).toBe(true);
+    expect(r.steps).toHaveLength(1);
+    expect(s.seen[1].at(-1)!.content).toMatch(/Mathlib search "Ramanujan Nagell"[\s\S]*Now send the complete tactic proof/);
+    expect(s.seen[2].at(-1)!.content).toContain("You have searched this before");
+    // … but not without end
+    const loop = script(["SEARCH: x"], [good]);
+    const stuck = await proveByAgent({ ...base, ...loop, config: { iterations: 3 } });
+    expect(loop.ask).toHaveBeenCalledTimes(8 + 3);
+    expect(stuck.steps.map((x) => x.summary)).toEqual(["no proof in the reply", "no proof in the reply", "no proof in the reply"]);
+  });
+
   it("stops when Lean is not there", async () => {
     const s = script([lean("omega")], [res({ status: "unavailable", backend: "none" })]);
     expect((await proveByAgent({ ...base, ...s })).unavailable).toBe(true);
