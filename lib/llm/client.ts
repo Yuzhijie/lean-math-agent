@@ -38,6 +38,15 @@ export interface CallOptions {
    * logged at info level with this note instead of as an error.
    */
   timeoutIsLimit?: string;
+  /**
+   * A prover's reply with no content is read from its reasoning text (local servers put a thinking
+   * model's whole answer there). `false`: an answer is only what the model wrote as its answer — a
+   * hosted model that spent every token thinking has written none, and the call fails without being
+   * sent again (the agent loop: thinking text was being read as proof drafts).
+   */
+  reasoningFallback?: boolean;
+  /** Called when an endpoint's reply was reasoning only and `reasoningFallback` is false (the next endpoint of the chain may still answer). */
+  onReasoningOnly?: () => void;
 }
 
 // ── Message types for multi-turn conversations ────────────────────────
@@ -505,13 +514,18 @@ async function rawChatMessages(
           // Local servers (Ollama, vLLM with a reasoning parser) put a thinking model's text in
           // `reasoning` and may leave `content` empty; a prover's answer is read from the whole text.
           const reasoningText = choice?.message?.reasoning ?? choice?.message?.reasoning_content;
-          const content = choice?.message?.content || (role === "prover" && !jsonMode ? reasoningText : undefined);
+          const content = choice?.message?.content || (role === "prover" && !jsonMode && options.reasoningFallback !== false ? reasoningText : undefined);
           if (!content) {
             lastError =
               "LLM returned empty content" +
               ` (finish_reason ${choice?.finish_reason ?? "none"}, ${data.usage?.completion_tokens ?? "?"} completion tokens` +
               (reasoningText ? `, ${reasoningText.length} characters of reasoning only` : "") +
               ")";
+            // the same request would think itself out again
+            if (options.reasoningFallback === false && reasoningText) {
+              options.onReasoningOnly?.();
+              break;
+            }
             if (attempt < config.maxHttpRetries) {
               retriesUsed = attempt + 1;
               continue;

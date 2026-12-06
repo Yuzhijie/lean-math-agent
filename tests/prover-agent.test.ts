@@ -78,6 +78,14 @@ describe("the agent loop", () => {
     expect(dead.ask).toHaveBeenCalledTimes(2);
   });
 
+  it("tells a model that spent its whole reply thinking, instead of reading the thinking as a draft", async () => {
+    const s = script([new Error("LLM returned empty content (finish_reason length, 32768 completion tokens, 101190 characters of reasoning only)"), lean("omega")], [good]);
+    const r = await proveByAgent({ ...base, ...s });
+    expect(r.ok).toBe(true);
+    expect(r.steps[0].summary).toBe("the model did not answer");
+    expect(s.seen[1].at(-1)!.content).toMatch(/used its whole length on thinking and wrote no answer[\s\S]*think for a few sentences at most/);
+  });
+
   it("drops tactics written after the goal was closed and takes the shorter proof", async () => {
     const src = assembleLeanSource({ theoremName: "t", theoremType: base.theoremType, stepCodes: ["omega\nsimp"], useMathlib: true }).split("\n");
     const line = src.findIndex((l) => l.trim() === "simp") + 1;

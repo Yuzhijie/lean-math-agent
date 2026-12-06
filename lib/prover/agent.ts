@@ -226,11 +226,27 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
   const left = () => cfg.timeBudgetMs - (Date.now() - started);
   const limits = chatProverLimits();
   const model = proverModelName();
+  // Set once the model has spent a whole reply thinking: the turns after it are asked at low effort.
+  let thoughtOnly = false;
   const ask =
     args.ask ??
     // The first draft is planned at the configured effort; the turns after it are many and short.
     ((messages: ChatMessage[], timeoutMs: number, first: boolean) =>
-      chatText({ role: "prover", messages, temperature: 0.3, noCache: true, maxTokens: limits.maxTokens, timeoutMs, timeoutIsLimit: "the agent loop's time budget", ...(first || !cfg.effort ? {} : { reasoningEffort: cfg.effort }) }));
+      chatText({
+        role: "prover",
+        messages,
+        temperature: 0.3,
+        noCache: true,
+        maxTokens: limits.maxTokens,
+        timeoutMs,
+        timeoutIsLimit: "the agent loop's time budget",
+        // an answer is what the model wrote as its answer, never its thinking
+        reasoningFallback: false,
+        onReasoningOnly: () => {
+          thoughtOnly = true;
+        },
+        ...(thoughtOnly ? { reasoningEffort: "low" as const } : first || !cfg.effort ? {} : { reasoningEffort: cfg.effort }),
+      }));
   const search =
     args.search ??
     (async (query: string, k: number) => {
@@ -288,9 +304,20 @@ export async function proveByAgent(args: AgentArgs): Promise<AgentResult> {
       if (e instanceof CostCapError) return end({ stopped: "cost" });
       // One failed call is not the end of the loop; two in a row are.
       if (steps.length && steps[steps.length - 1].summary === "the model did not answer") return end({ stopped: "no_reply" });
-      const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "the model did not answer", searches: [] };
+      // A reply that was all thinking (a session: 8 drafts in 40 minutes — five-minute calls whose
+      // 32 000 tokens went into reasoning, the "replies" of 100 000 characters were that reasoning,
+      // read as drafts) is told so, and the model thinks less from here on.
+      const thinking = /empty content[^)]*reasoning only|characters of reasoning only/.test((e as Error)?.message ?? "");
+      if (thinking) thoughtOnly = true;
+      const step: AgentStep = { iteration: i, tactics: "", ok: false, errors: 0, open: 0, summary: "the model did not answer", searches: [], askMs: Date.now() - askedAt };
       steps.push(step);
-      exchanges.push({ reply: "(no reply)", draft: true, feedback: "Your last reply did not arrive. Send the complete proof draft again in one ```lean block." });
+      exchanges.push({
+        reply: "(no reply)",
+        draft: true,
+        feedback: thinking
+          ? "Your last turn used its whole length on thinking and wrote no answer, so nothing reached Lean. Do not work the whole proof out in your head: think for a few sentences at most, then write a short plan and the ```lean block — a draft with `sorry` where you are unsure is what gets you Lean's feedback."
+          : "Your last reply did not arrive. Send the complete proof draft again in one ```lean block.",
+      });
       if (steps.length === 1 && cfg.iterations === 1) return end({ stopped: "no_reply" });
       continue;
     }
