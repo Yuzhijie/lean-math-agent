@@ -239,6 +239,14 @@ describe("a guided session", () => {
   });
 });
 
+describe("difficulty", () => {
+  it("is shown with the session when the plan has one", async () => {
+    const v = await createGuided("u1", { problem_text: "3 + 4 = ?" }, { ...deps, plan: vi.fn(async (_: PlanInput) => ({ ...PLAN, difficulty: 2 })) });
+    expect(v.difficulty).toBe(2);
+    expect((await createGuided("u1", { problem_text: "3 + 4 = ?" }, deps)).difficulty).toBeUndefined();
+  });
+});
+
 describe("the teaching assistant", () => {
   const start = () => createGuided("u1", { problem_text: "甲、乙两车相距 480 千米，相向而行，几小时后相遇？" }, deps);
 

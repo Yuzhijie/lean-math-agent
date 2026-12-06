@@ -61,6 +61,7 @@ export async function createGuided(
   let reference: GuidedSession["reference"] = "model";
   let images: GuidedSession["images"];
   let svg: string | undefined;
+  let difficulty: number | undefined;
   const sessionId = str(body.session_id);
   const bankId = str(body.bank_id);
   if (bankId && str(body.item_id)) {
@@ -73,6 +74,7 @@ export async function createGuided(
     figure = [captions, read].filter(Boolean).join("\n");
     answer = item.answer?.trim() || undefined;
     solution = item.solution?.trim() || undefined;
+    difficulty = item.difficulty;
     source = { kind: "bank", bank_id: bankId, item_id: item.id };
     if (answer || solution) reference = "bank";
   } else if (bankId && str(body.generation_id) && str(body.candidate_id)) {
@@ -84,6 +86,7 @@ export async function createGuided(
     svg = c.figure?.svg;
     answer = c.answer.trim() || undefined;
     solution = c.solution?.trim() || undefined;
+    difficulty = (c as { difficulty?: number }).difficulty;
     source = { kind: "candidate", bank_id: bankId, generation_id: str(body.generation_id), candidate_id: c.id };
     if (answer || solution) reference = "bank";
   } else if (sessionId) {
@@ -115,7 +118,7 @@ export async function createGuided(
   if (problem.length > MAX_PROBLEM_CHARS) throw new BankError(lt("题目太长", "The problem is too long"), 400);
   let plan: GuidedPlan;
   try {
-    plan = await deps.plan({ problem, ...(figure ? { figure } : {}), ...(solution ? { solution } : {}), ...(answer ? { answer } : {}) });
+    plan = await deps.plan({ problem, ...(figure ? { figure } : {}), ...(solution ? { solution } : {}), ...(answer ? { answer } : {}), ...(difficulty ? { difficulty } : {}) });
   } catch (e) {
     if (e instanceof BankError) throw e;
     throw new BankError(lt(`没能把这道题分成步骤：${(e as Error).message}`.slice(0, 300), `Could not cut this problem into steps: ${(e as Error).message}`.slice(0, 300)), 502);

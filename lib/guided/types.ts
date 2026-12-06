@@ -41,9 +41,22 @@ export const guidedStepSchema = z
 export const guidedPlanSchema = z.object({
   /** One sentence: the way of solving the steps follow. */
   approach: text(400),
-  steps: z.array(guidedStepSchema).min(2).max(8),
+  // the writer is asked for at most 10; a closing answer line may be added to it
+  steps: z.array(guidedStepSchema).min(2).max(12),
   final_answer: text(400),
+  /** How hard the problem is, 1 (one idea, a routine computation) – 5 (competition level): the number of steps follows it. */
+  difficulty: z.number().int().min(1).max(5).optional(),
 });
+
+/**
+ * How many steps a problem of a difficulty is cut into (the owner, 2026-12-06: "在线解题的步数应和题目的
+ * 难度匹配。难度低的步减少，难度高则步数增加" — every problem used to get "2–8 steps", and an easy one
+ * was drawn out as far as a hard one).
+ */
+export const STEPS_BY_DIFFICULTY: Record<number, [number, number]> = { 1: [2, 3], 2: [3, 4], 3: [4, 6], 4: [5, 8], 5: [7, 10] };
+export function stepRange(difficulty: number | undefined): [number, number] {
+  return STEPS_BY_DIFFICULTY[Math.min(5, Math.max(1, Math.round(difficulty ?? 3)))];
+}
 
 export type GuidedBlank = z.infer<typeof guidedBlankSchema>;
 export type GuidedStep = z.infer<typeof guidedStepSchema>;
@@ -149,6 +162,8 @@ export interface GuidedView {
   svg?: string;
   reference: GuidedSession["reference"];
   approach?: string;
+  /** 1–5, when the plan has one. */
+  difficulty?: number;
   total: number;
   current: number;
   done: boolean;
@@ -203,6 +218,7 @@ export function guidedView(s: GuidedSession): GuidedView {
     reference: s.reference,
     // the approach names the method: shown once the first step is done
     ...(s.current > 0 ? { approach: s.plan.approach } : {}),
+    ...(s.plan.difficulty ? { difficulty: s.plan.difficulty } : {}),
     total,
     current: s.current,
     done,

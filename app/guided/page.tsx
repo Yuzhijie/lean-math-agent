@@ -282,6 +282,11 @@ function SessionPane({ id, onChanged, onDeleted }: { id: string; onChanged: () =
           <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{tr("题目", "Problem")}</h2>
           <div className="flex items-center gap-2">
             <Badge variant={view.done ? "success" : "info"}>{view.done ? tr("已完成", "Done") : tr(`第 ${view.current + 1} / ${view.total} 步`, `Step ${view.current + 1} of ${view.total}`)}</Badge>
+            {view.difficulty && (
+              <Badge variant="outline" data-testid="guided-difficulty" title={tr("步数按题目难度安排：难度低步数少，难度高步数多", "The number of steps follows the difficulty")}>
+                {tr(`难度 ${view.difficulty}/5`, `Difficulty ${view.difficulty}/5`)}
+              </Badge>
+            )}
             <button type="button" onClick={() => void remove()} className="text-muted-foreground hover:text-destructive" aria-label={tr("删除", "Delete")} title={tr("删除", "Delete")}>
               <Trash2 className="h-4 w-4" />
             </button>
