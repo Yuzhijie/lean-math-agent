@@ -1428,13 +1428,29 @@ export default function Home() {
 
                       {leanProofAttempt.model_offer?.hard && !leanProofAttempt.success && (
                         <div data-testid="lean-hard-warning" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-                          <div className="font-medium text-amber-600 dark:text-amber-400">
-                            {tr(`这道题看起来是已知的深定理：${leanProofAttempt.model_offer.hard.name}`, `This looks like a known deep theorem: ${leanProofAttempt.model_offer.hard.name}`)}
-                          </div>
-                          <div className="mt-1 text-muted-foreground">
-                            {leanProofAttempt.model_offer.hard.reason && <MathText text={`${leanProofAttempt.model_offer.hard.reason} `} />}
-                            {tr("让模型尝试多半证不出，还会花掉几十分钟和相应的费用。这个判断由通用模型给出，可能有误，是否尝试由你决定。", "The model will most likely not prove it, and trying takes tens of minutes and the cost that goes with them. This judgement comes from the general model and may be wrong; whether to try is up to you.")}
-                          </div>
+                          {leanProofAttempt.model_offer.hard.kind === "regions" ? (
+                            <>
+                              <div className="font-medium text-amber-600 dark:text-amber-400">
+                                {tr("这条陈述把图形写成了平面上的点集来比较", "This statement compares figures as sets of points in the plane")}
+                              </div>
+                              <div className="mt-1 text-muted-foreground">
+                                {tr(
+                                  "看图题常被这样形式化。要证明它，得对任意大小和旋转角讨论区域的边界，程序的几何路线不处理这种写法，模型也很少证得出：多半会花掉几十分钟和相应的费用而没有结果。这个判断由程序按陈述的写法给出，是否尝试由你决定。",
+                                  "Picture questions are often formalized this way. A proof has to argue about the regions' boundaries for every size and angle; the program's geometry route does not take this form, and the model rarely proves it — most likely tens of minutes and their cost for no result. The program judges this from how the statement is written; whether to try is up to you.",
+                                )}
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="font-medium text-amber-600 dark:text-amber-400">
+                                {tr(`这道题看起来是已知的深定理：${leanProofAttempt.model_offer.hard.name}`, `This looks like a known deep theorem: ${leanProofAttempt.model_offer.hard.name}`)}
+                              </div>
+                              <div className="mt-1 text-muted-foreground">
+                                {leanProofAttempt.model_offer.hard.reason && <MathText text={`${leanProofAttempt.model_offer.hard.reason} `} />}
+                                {tr("让模型尝试多半证不出，还会花掉几十分钟和相应的费用。这个判断由通用模型给出，可能有误，是否尝试由你决定。", "The model will most likely not prove it, and trying takes tens of minutes and the cost that goes with them. This judgement comes from the general model and may be wrong; whether to try is up to you.")}
+                              </div>
+                            </>
+                          )}
                         </div>
                       )}
 

@@ -6,6 +6,14 @@
  * of the general model; its answer is shown next to the button as a warning — the user still
  * decides. Any failure, doubt or timeout means no warning. The first version only knew number theory: a sharp
  * Wirtinger-type constant (least C with ∫f² ≤ C∫f'², f(0) = 0: 4/π²) got no warning and 40 more minutes.
+ *
+ * A second kind needs no model to see (the owner, 2026-12-09, after 40 minutes and 11 drafts on a picture
+ * question — four cards with holes, two laid over each other after a turn, which shape cannot appear):
+ * a statement that writes figures as sets of points of the plane and compares the sets (`Set (ℝ × ℝ)`,
+ * regions as set-builders, turned by an angle, their intersection equal to another region). Proving one
+ * means arguing about the regions' boundaries for every angle and size; the program's geometry route
+ * works on points with polynomial conditions and does not take such a statement, and the model's furthest
+ * draft there proved one preparatory fact. regionStatement reads it off the statement itself.
  */
 import { z } from "zod";
 import { chatJson } from "../llm/client";
@@ -15,6 +23,21 @@ export interface KnownTheorem {
   name: string;
   /** One sentence: what its proof needs. */
   reason: string;
+  /** "regions" = the statement compares figures as point sets (decided by the program; name and reason are then empty and the page has the words). Absent = a known deep theorem, by the model. */
+  kind?: "regions";
+}
+
+/**
+ * Does the statement compare figures as sets of points of the plane? The type `Set (ℝ × ℝ)`, at least
+ * one region written as a set of points (`{p | …}` / `{p : ℝ × ℝ | …}`), and the regions compared or
+ * combined as sets: an equation or inclusion between sets, or membership of a moved point (`rot α p ∈ …`).
+ * A statement about named points with distances and angles (what lib/lean/geometry proves) has none of it.
+ */
+export function regionStatement(statement: string): boolean {
+  const t = statement.replace(/\s+/g, " ");
+  if (!/Set \(ℝ × ℝ\)/.test(t)) return false;
+  if (!/\{ ?[A-Za-z_][\w']*(?: : ℝ × ℝ)? \|/.test(t)) return false;
+  return /\} ?(?:=|⊆|∩|∪) ?[A-Za-z{(]|[A-Za-z)] ?(?:⊆|∩|∪) ?[A-Za-z{(]|= ?\{ ?[A-Za-z_][\w']*(?: : ℝ × ℝ)? \||\) ∈ [A-Za-z]/.test(t);
 }
 
 const schema = z.object({
@@ -41,6 +64,7 @@ export function hardCheckEnabled(): boolean {
 
 export async function knownHardTheorem(args: { problemText?: string; statement: string }): Promise<KnownTheorem | undefined> {
   if (!hardCheckEnabled()) return undefined;
+  if (regionStatement(args.statement)) return { name: "", reason: "", kind: "regions" };
   try {
     const r = await chatJson({
       system: KNOWN_THEOREM_SYSTEM,
