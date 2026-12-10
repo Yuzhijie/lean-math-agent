@@ -61,6 +61,7 @@ import { fermatSumScripts } from "./fermat-sum";
 import { cubePowerScripts } from "./cube-prime-power";
 import { FLIP_CYCLE_HEARTBEATS, flipCycleScripts } from "./flip-cycle";
 import { DIGIT_CARDS_HEARTBEATS, digitCardsScripts } from "./digit-cards";
+import { CONIC_HEARTBEATS, conicCountScripts } from "./conic-count";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -187,6 +188,26 @@ const automationTexts = (): Pick<StageTexts, "passed" | "failed" | "title" | "do
   done: lt("✅ 完全形式化验证通过（自动化策略）", "✅ Fully formally verified (automation tactic)"),
 });
 
+/**
+ * A finite set of a million elements or more — one range (`Finset.range 4108729`) or a product of
+ * ranges (`Finset.Icc 0 (2027^2 - 1) ×ˢ …`, 2027⁴ pairs; 1009 × 1009): the automation's tactics, the
+ * counting prover and the search can only count such a set. One tactic alone ran three minutes past
+ * the cascade's limit on the pairs modulo 2027² before the script that proves the statement was tried,
+ * and the counting prover five minutes on a statement with a wrong value. Those stages leave such a
+ * statement to the stages that read it.
+ */
+export function tooManyToCount(theoremType: string): boolean {
+  const t = theoremType.replace(/\s+/g, " ");
+  const sizes: number[] = [];
+  const add = (base: string, exp?: string) => sizes.push(Number(exp ?? 1) * Math.log10(Math.max(1, Number(base))));
+  for (const m of t.matchAll(/Finset\.(?:Icc|Ico|Ioc|Ioo) \(?-?\d+(?: ?: ?[ℤℕ])?\)? \(?(\d+)(?: ?\^ ?(\d+))?/g)) add(m[1], m[2]);
+  for (const m of t.matchAll(/Finset\.range \(?(\d+)(?: ?\^ ?(\d+))?/g)) add(m[1], m[2]);
+  if (!sizes.length) return false;
+  sizes.sort((a, b) => b - a);
+  // digits of the largest range, or of the two largest when the statement takes a product
+  return (t.includes("×ˢ") ? sizes[0] + (sizes[1] ?? 0) : sizes[0]) >= 6;
+}
+
 /** The table (the order of the routes everywhere they are listed; the order they run in on a statement is planStages). */
 export const PROVER_STAGES: readonly ProverStage[] = [
   {
@@ -194,7 +215,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     id: "hammer",
     phase: "cascade",
     progress: "trivial_proof",
-    fit: (s) => (s.huge || process.env.LEAN_SERVER_MODE === "spawn" ? 0 : 1),
+    fit: (s) => (s.huge || tooManyToCount(s.theoremType) || process.env.LEAN_SERVER_MODE === "spawn" ? 0 : 1),
     limitMs: () => env("LEAN_HAMMER_BUDGET_MS", 30_000),
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -217,7 +238,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     id: "trivial",
     phase: "tactics",
     progress: "trivial_proof",
-    fit: (s) => (s.huge ? 0 : 1),
+    fit: (s) => (s.huge || tooManyToCount(s.theoremType) ? 0 : 1),
     limitMs: () => env("TRIVIAL_TIME_LIMIT_MS", 300_000),
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -242,7 +263,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -260,6 +281,12 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       const cards = digitCardsScripts(s.theoremType);
       if (cards.length) {
         const t = await verifyScripts(s, cards, budgetMs, DIGIT_CARDS_HEARTBEATS);
+        if (t.proof) return t;
+      }
+      // the pairs with y² ≡ x² + b x + c modulo an odd N: as many as the units of ZMod N
+      const conic = conicCountScripts(s.theoremType);
+      if (conic.length) {
+        const t = await verifyScripts(s, conic, budgetMs, CONIC_HEARTBEATS);
         if (t.proof) return t;
       }
       // a bounded modulus under a tower of exponents: one case per modulus, under a budget for all of them
@@ -399,7 +426,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "prover",
     beforeSingleTactics: (s) => writtenCount(s.theoremType),
     progress: "combinatorics",
-    fit: (s) => (s.huge ? 0 : combinatorialFit(s.theoremType)),
+    fit: (s) => (s.huge || tooManyToCount(s.theoremType) ? 0 : combinatorialFit(s.theoremType)),
     limitMs: () => env("COMBINATORICS_TIME_LIMIT_MS", 180_000),
     minMs: 5_000,
     run: (s, budgetMs) => proverResult(combinatoricsProof(proverArgs(s, budgetMs))),
@@ -418,7 +445,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "fallback",
     progress: "auto",
     // not for coordinates or arccos angles (their own prover's); a statement that is "geometric" only for a square root — a root 1 ± √2, a sum of surds, sin 60° = √3 / 2 — is the search's too
-    fit: (s) => (!s.huge && !(looksGeometric(s.theoremType) && /ℝ\s*×\s*ℝ|Real\.arccos/.test(s.theoremType)) ? 1 : 0),
+    fit: (s) => (!s.huge && !tooManyToCount(s.theoremType) && !(looksGeometric(s.theoremType) && /ℝ\s*×\s*ℝ|Real\.arccos/.test(s.theoremType)) ? 1 : 0),
     limitMs: () => env("AUTO_TIME_LIMIT_MS", 60_000),
     minMs: 5_000,
     run: (s, budgetMs) => proverResult(autoProof({ ...proverArgs(s, budgetMs), opens: s.opens })),
