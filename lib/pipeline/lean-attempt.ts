@@ -20,7 +20,7 @@ import { autoformalize } from "../llm/autoformalize";
 import { lt } from "../llm/output-locale";
 import { orderConditions, orderHint } from "../lean/order-proof";
 import { readingForm } from "../lean/reading-form";
-import { runProverStages, triedTexts, type StageRun } from "../lean/prover-stages";
+import { programReads, runProverStages, triedTexts, type StageRun } from "../lean/prover-stages";
 import { checkLeanAvailable, type LeanVerifyResult } from "../lean/sandbox";
 import { scopeNotes, statementScope } from "../lean/statement-scope";
 import { CancelledError, throwIfCancelled } from "../jobs";
@@ -425,6 +425,17 @@ function bestCandidate(w: WholeProofResult) {
 }
 
 /**
+ * Formalizations asked for at once in a Lean attempt (LEAN_FORMALIZE_CANDIDATES, default 3; 1 = one, as
+ * before): one the program has a proof script for is preferred (programReads; the owner, 2026-12-11).
+ * Each new formalization is written differently and only one used to be kept, so whether the program
+ * could read it was luck — and a statement it cannot read costs a model run instead of seconds.
+ */
+export function formalizeCandidates(): number {
+  const n = Number(process.env.LEAN_FORMALIZE_CANDIDATES);
+  return Number.isFinite(n) && n >= 1 ? Math.min(6, Math.floor(n)) : 3;
+}
+
+/**
  * The steps that need no model — the stages of lib/lean/prover-stages.ts: the automation cascade,
  * single tactics, the order and bounded-minimum scripts the program writes, its provers best fit
  * first, the tactic search — within their time budget. Shared by the Lean attempt, `npm run
@@ -639,7 +650,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         const more = [shaped.choice ? lt(`选项 ${shaped.choice.letters.join("、")}`, `option ${shaped.choice.letters.join(", ")}`) : "", shaped.unit ? lt(`单位 ${shaped.unit}`, `unit ${shaped.unit}`) : ""].filter(Boolean).join(lt("，", ", "));
         notes.push(lt(`答案按统一格式写入陈述：${shaped.raw} → ${shaped.text}${more ? `（${more}）` : ""}`, `The answer went into the statement in one format: ${shaped.raw} → ${shaped.text}${more ? ` (${more})` : ""}`));
       }
-      formal = await autoformalize({ problemText: problemWithAnswer(problemText, answers[k]), feedback });
+      formal = await autoformalize({ problemText: problemWithAnswer(problemText, answers[k]), feedback, candidates: formalizeCandidates(), prefer: programReads });
       formal_statement = formal.formal_statement;
       if (formal.accepted) break;
       const refuted = formal.validation_results.some((v) => !v.pass && (v.layer === 4 || v.layer === 6));
@@ -844,7 +855,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
     if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
       const local = !!freeProverModel();
-      // A known deep theorem? Said next to the button, before 40 minutes of a paid model go into it.
+      // A known deep theorem? Said next to the button, before a paid model run goes into it.
       const hard = await knownHardTheorem({ problemText, statement: formal_statement ?? `theorem ${theoremName} ${theoremType}` });
       const offer = { ...modelOffer(), ...(local ? { free: true } : {}), ...(hard ? { hard } : {}) };
       return {

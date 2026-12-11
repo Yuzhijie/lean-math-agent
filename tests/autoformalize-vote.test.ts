@@ -239,3 +239,57 @@ describe("autoformalize: the model's checks run together", () => {
     expect(chatJson.mock.calls.map((c) => c[0].schemaName).filter((n: string) => layers.includes(n))).toEqual([]);
   });
 });
+
+describe("autoformalize: a preferred candidate", () => {
+  const prefersA = (t: string) => t === A.theorem_type;
+
+  it("wins over a larger group when Lean elaborates it, and says so", async () => {
+    llmAnswers([A]);
+    sampleText.mockResolvedValue([JSON.stringify(B), JSON.stringify(B2)]);
+    leanAnswers();
+    const r = await autoformalize({ problemText: "…", candidates: 3, maxRetries: 0, prefer: prefersA });
+    expect(r.theorem_type).toBe(A.theorem_type);
+    expect(r.vote).toEqual({ candidates: 3, elaborated: 3, agreeing: 1, preferred: true });
+    expect(r.validation_results[0].detail).toContain("程序有现成证明脚本的写法");
+  });
+
+  it("changes nothing when the vote's winner is preferred anyway, or nothing is preferred", async () => {
+    llmAnswers([A]);
+    sampleText.mockResolvedValue([JSON.stringify(B), JSON.stringify(B2)]);
+    leanAnswers();
+    const r = await autoformalize({ problemText: "…", candidates: 3, maxRetries: 0, prefer: (t) => t === B.theorem_type || t === B2.theorem_type });
+    expect(r.theorem_type).toBe(B.theorem_type);
+    expect(r.vote).toEqual({ candidates: 3, elaborated: 3, agreeing: 2 });
+    llmAnswers([A]);
+    const none = await autoformalize({ problemText: "…", candidates: 3, maxRetries: 0, prefer: () => false });
+    expect(none.theorem_type).toBe(B.theorem_type);
+    expect(none.vote?.preferred).toBeUndefined();
+  });
+
+  it("goes back to the vote when the checks reject a preferred statement only a minority wrote", async () => {
+    // A is refuted by the counterexample search (no 0 < n); B passes
+    llmAnswers([A]);
+    sampleText.mockResolvedValue([JSON.stringify(B), JSON.stringify(B2)]);
+    leanAnswers();
+    const prefer = vi.fn(prefersA);
+    const r = await autoformalize({ problemText: "…", candidates: 3, maxRetries: 1, prefer });
+    expect(r.accepted).toBe(true);
+    expect(r.theorem_type).toBe(B.theorem_type);
+    expect(r.vote).toEqual({ candidates: 3, elaborated: 3, agreeing: 2 });
+  });
+
+  it("survives a preference that throws", async () => {
+    llmAnswers([A]);
+    sampleText.mockResolvedValue([JSON.stringify(B), JSON.stringify(B2)]);
+    leanAnswers();
+    const r = await autoformalize({
+      problemText: "…",
+      candidates: 3,
+      maxRetries: 0,
+      prefer: () => {
+        throw new Error("no");
+      },
+    });
+    expect(r.theorem_type).toBe(B.theorem_type);
+  });
+});

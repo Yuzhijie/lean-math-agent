@@ -21,7 +21,7 @@ export interface AutoformalizeResult {
   validation_results: ValidationResult[];
   accepted: boolean;
   /** Candidate voting summary (when AUTOFORMALIZE_CANDIDATES > 1). */
-  vote?: { candidates: number; elaborated: number; agreeing: number };
+  vote?: { candidates: number; elaborated: number; agreeing: number; /** The chosen statement is one the caller prefers (`prefer`), taken over a larger group. */ preferred?: boolean };
   /** Counterexample search verdict for the chosen statement. */
   refutation?: { verdict: string; counterexample?: string };
 }
@@ -124,6 +124,14 @@ export async function autoformalize(args: {
   reuse?: { theorem_name: string; theorem_type: string };
   /** What an earlier formalization of this problem got wrong; given to the formalizer on every attempt. */
   feedback?: string;
+  /**
+   * With several candidates: a statement the caller would rather have (the Lean attempt: one the
+   * program has a proof script for — proved in seconds, where any other form goes to the model). Among the
+   * candidates Lean elaborates, a preferred one wins over a larger group of others; every check still
+   * runs on it, and when it was a minority's statement and the checks reject it, the next attempt
+   * goes by the vote alone.
+   */
+  prefer?: (theoremType: string) => boolean;
 }): Promise<AutoformalizeResult> {
   if (args.reuse) return recheckStatement(args.reuse, args.refute ?? refuteEnabled());
   const maxRetries = args.maxRetries ?? 3;
@@ -131,8 +139,11 @@ export async function autoformalize(args: {
   const nCandidates = Math.max(1, Math.floor(args.candidates ?? envInt("AUTOFORMALIZE_CANDIDATES", 1)));
   const refuteOn = args.refute ?? refuteEnabled();
   let lastResult: AutoformalizeResult | undefined;
+  let prefer = args.prefer;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    // a preferred statement only a minority wrote was rejected: back to the vote
+    if (lastResult?.vote?.preferred && !lastResult.accepted) prefer = undefined;
     const retryContext =
       attempt > 0 && lastResult
         ? `\n\nPrevious formalization attempt was rejected:\n${lastResult.validation_results
@@ -151,7 +162,7 @@ export async function autoformalize(args: {
     let formal: FormalizeResponse;
     let l1: { result: ValidationResult; signature?: string };
     if (candidates.length > 1) {
-      const chosen = await voteCandidates(candidates);
+      const chosen = await voteCandidates(candidates, prefer);
       formal = chosen.formal;
       l1 = chosen.l1;
       vote = chosen.vote;
@@ -173,7 +184,7 @@ export async function autoformalize(args: {
       l1.result.detail += lt(
         `（候选投票：${vote.candidates} 个候选，${vote.elaborated} 个可编译，${vote.agreeing} 个与所选陈述一致）`,
         ` (candidate vote: ${vote.candidates} candidates, ${vote.elaborated} elaborate, ${vote.agreeing} agree with the chosen statement)`,
-      );
+      );      if (vote.preferred) l1.result.detail += lt("（选用了程序有现成证明脚本的写法）", " (the form the program has a proof script for was chosen)");
     }
     results.push(l1.result);
     if (!l1.result.pass) {
@@ -438,9 +449,14 @@ export function canonicalSignature(sig: string): string {
 /**
  * Elaborate every candidate and pick the statement the most candidates
  * agree on (by canonical signature). Ties go to the earliest candidate;
- * candidates that do not elaborate cannot win unless none does.
+ * candidates that do not elaborate cannot win unless none does. With `prefer`,
+ * a statement the caller prefers wins over a larger group (`preferred` on the
+ * vote when it did; nothing is marked when the vote's winner is preferred anyway).
  */
-async function voteCandidates(candidates: FormalizeResponse[]): Promise<{
+async function voteCandidates(
+  candidates: FormalizeResponse[],
+  prefer?: (theoremType: string) => boolean,
+): Promise<{
   formal: FormalizeResponse;
   l1: { result: ValidationResult; signature?: string };
   vote: NonNullable<AutoformalizeResult["vote"]>;
@@ -462,11 +478,26 @@ async function voteCandidates(candidates: FormalizeResponse[]): Promise<{
   }
   let best: typeof pool | undefined;
   for (const g of groups.values()) if (!best || g.length > best.length) best = g;
-  const winner = best![0];
+  // a statement the caller prefers, among those Lean elaborates: the largest group that has one
+  let liked: { group: typeof pool; member: (typeof pool)[number] } | undefined;
+  if (prefer && elaborated.length) {
+    for (const g of groups.values()) {
+      const member = g.find((x) => {
+        try {
+          return prefer(x.formal.theorem_type);
+        } catch {
+          return false;
+        }
+      });
+      if (member && (!liked || g.length > liked.group.length)) liked = { group: g, member };
+    }
+  }
+  const group = liked?.group ?? best!;
+  const winner = liked?.member ?? best![0];
   return {
     formal: winner.formal,
     l1: winner.l1,
-    vote: { candidates: scored.length, elaborated: elaborated.length, agreeing: best!.length },
+    vote: { candidates: scored.length, elaborated: elaborated.length, agreeing: group.length, ...(liked && liked.group !== best ? { preferred: true } : {}) },
   };
 }
 

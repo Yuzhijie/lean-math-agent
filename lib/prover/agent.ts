@@ -28,7 +28,11 @@ import { extractTactics } from "./whole-proof";
 export interface AgentConfig {
   /** Drafts the model may write (LEAN_AGENT_ITERATIONS, default 24). */
   iterations: number;
-  /** Wall-clock budget for the loop (LEAN_AGENT_BUDGET_MS, default 40 min). */
+  /**
+   * Wall-clock budget for the loop (LEAN_AGENT_BUDGET_MS, default 15 min — the owner, 2026-12-11: it was 40; in the six
+   * real runs read so far, all without a proof, the furthest draft was one of the first four and the rest of the 20–40
+   * minutes added nothing).
+   */
   timeBudgetMs: number;
   /** Longest wait for one reply (LEAN_AGENT_CALL_MS, default 5 min, never above the prover role's own limit). */
   callMs: number;
@@ -52,7 +56,7 @@ export function loadAgentConfig(overrides: Partial<AgentConfig> = {}): AgentConf
   };
   return {
     iterations: Math.floor(overrides.iterations ?? num("LEAN_AGENT_ITERATIONS", 24)),
-    timeBudgetMs: overrides.timeBudgetMs ?? num("LEAN_AGENT_BUDGET_MS", 2_400_000),
+    timeBudgetMs: overrides.timeBudgetMs ?? num("LEAN_AGENT_BUDGET_MS", 900_000),
     callMs: overrides.callMs ?? num("LEAN_AGENT_CALL_MS", 300_000),
     effort: "effort" in overrides ? overrides.effort : agentEffort(),
     keep: Math.max(1, Math.floor(overrides.keep ?? num("LEAN_AGENT_KEEP", 3))),

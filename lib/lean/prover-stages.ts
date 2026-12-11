@@ -531,6 +531,22 @@ export function planStages(s: StageStatement, phases?: readonly StagePhase[]): P
     .map(({ stage, fit }) => ({ stage, fit: fit as 1 | 2 }));
 }
 
+/**
+ * Does the program have a proof written for the statement as it stands — a script of the "order" or
+ * "bounded" stage (the families of lib/lean: orders, self-divisors, towers, digit cards, conics, …)?
+ * Decided from the text alone, no Lean. The Lean attempt asks the formalizer for several candidates
+ * and prefers one for which this holds: a script proves its statement in seconds, any other form goes
+ * through the automation and then to the model. Only scripts count: a script is written for the
+ * statement's exact shape (most families also check its numbers first — not all: a few offer a script
+ * Lean then rejects), whereas a prover's fit ("coordinates", "an extremum") says what kind of
+ * statement it is, not that it will be proved — too weak a reason to overrule the candidates' vote.
+ * Being read says nothing about being faithful: the formalizer's checks run on the chosen statement.
+ */
+export function programReads(theoremType: string): boolean {
+  const s: StageStatement = { sessionId: "", theoremName: "t", theoremType, useMathlib: true };
+  return planStages(s, ["script"]).some((x) => x.fit === 2);
+}
+
 /** The time all stages of one statement have together, ms (PROVER_STAGES_BUDGET_MS, default 15 minutes). */
 export function stagesBudgetMs(): number {
   return env("PROVER_STAGES_BUDGET_MS", 900_000);

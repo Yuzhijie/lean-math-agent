@@ -102,7 +102,7 @@ describe("the agent loop", () => {
     const calls = s.ask.mock.calls as unknown as [ChatMessage[], number, boolean][];
     expect(calls.map((c) => c[2])).toEqual([true, false]);
     expect(calls.every((c) => c[1] <= 90_000)).toBe(true);
-    expect(loadAgentConfig()).toMatchObject({ effort: "medium", callMs: 300_000, timeBudgetMs: 2_400_000 });
+    expect(loadAgentConfig()).toMatchObject({ effort: "medium", callMs: 300_000, timeBudgetMs: 900_000 });
     vi.stubEnv("LEAN_AGENT_EFFORT", "default");
     expect(loadAgentConfig().effort).toBeUndefined();
     vi.unstubAllEnvs();
