@@ -226,6 +226,29 @@ describe("the program first, the model only when asked", () => {
     expect(m.knownHardTheorem).not.toHaveBeenCalled();
   });
 
+  it("a statement judged hard is not cut into pieces: the judgement comes before the decomposition", async () => {
+    // not judged hard: the proof is cut into pieces as before
+    const plain = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(m.proveBySketch).toHaveBeenCalledTimes(1);
+    expect(plain.limitations?.join(" ")).not.toContain("没有把证明分段");
+    // judged hard (by the model or by the program's own rules): no decomposition, a line saying so, the warning on the offer
+    m.proveBySketch.mockClear();
+    m.knownHardTheorem.mockClear();
+    m.knownHardTheorem.mockResolvedValue({ name: "", reason: "", kind: "count_limit" });
+    const hard = await attemptLeanFormalization("p", { answer: "1", prover: "program", previous: plain });
+    expect(m.proveBySketch).not.toHaveBeenCalled();
+    expect(m.knownHardTheorem).toHaveBeenCalledTimes(1);
+    expect(hard.model_offer?.hard).toEqual({ name: "", reason: "", kind: "count_limit" });
+    expect(hard.limitations?.join(" ")).toContain("没有把证明分段");
+    expect(hard.limitations?.join(" ")).not.toContain("把证明分段，各段由程序证明");
+    // the switch: decompose all the same
+    vi.stubEnv("LEAN_DECOMPOSE_HARD", "on");
+    const forced = await attemptLeanFormalization("p", { answer: "1", prover: "program", previous: plain });
+    expect(m.proveBySketch).toHaveBeenCalledTimes(1);
+    expect(forced.model_offer?.hard).toBeDefined();
+    vi.unstubAllEnvs();
+  });
+
   it("asked for the model: it works with Lean over several turns (the agent loop), not a few whole proofs", async () => {
     vi.stubEnv("LEAN_AGENT", "");
     const offered = await attemptLeanFormalization("p", { answer: "1", prover: "program" });

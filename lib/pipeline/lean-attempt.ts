@@ -798,7 +798,19 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     // back to be written finer (LEAN_DECOMPOSE_REFINE rounds, default 2), the steps already proved kept.
     // The local prover joins in on a step only when it is switched on (LEAN_LOCAL_PROVER=on).
     const freeModel = ctx.prover === "program" && localProverEnabled() ? freeProverModel() : undefined;
-    if (ctx.prover === "program" && decomposeEnabled() && wholeProofEnabled() && !costCapReached() && process.env.LEAN_SERVER_MODE !== "spawn") {
+    // Judged before the decomposition, not after it (the owner, 2026-12-11): a statement of a kind that
+    // is most likely not proved — a known deep theorem, figures compared as point sets, the limit of a
+    // counting sequence (lib/prover/known-theorem.ts) — used to be cut into pieces first (the general
+    // model's skeletons, up to three rounds, and minutes of the program on every piece; in the sessions
+    // read so far not one piece of such a statement was proved) and warned about only afterwards, next
+    // to the offer. Now the warning comes first and the decomposition is skipped; LEAN_DECOMPOSE_HARD=on
+    // decomposes all the same.
+    const offering = ctx.prover === "program" && wholeProofEnabled() && !freeModel;
+    const hard = offering ? await knownHardTheorem({ problemText, statement: formal_statement ?? `theorem ${theoremName} ${theoremType}` }) : undefined;
+    const decomposes = ctx.prover === "program" && decomposeEnabled() && wholeProofEnabled() && !costCapReached() && process.env.LEAN_SERVER_MODE !== "spawn";
+    const skipPieces = !!hard && !/^(on|true|1)$/i.test(process.env.LEAN_DECOMPOSE_HARD ?? "");
+    if (decomposes && skipPieces) notes.push(lt("没有把证明分段：这条陈述属于多半证不出的一类（见下面的提示），分段只会多花时间和少量模型费用", "The proof was not cut into pieces: the statement is of a kind that is most likely not proved (see the note below), and pieces would only cost time and some model usage"));
+    if (decomposes && !skipPieces) {
       const num = (name: string, d: number) => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? v : d; };
       try {
         const sk = await proveBySketch({
@@ -855,8 +867,7 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
     if (freeModel) notes.push(lt(`程序自己的证明路线没有证出，改用本地模型 ${freeModel} 写证明（无费用）`, `The program's own routes did not prove it; the local model ${freeModel} wrote proofs next (no cost)`));
     if (ctx.prover === "program" && wholeProofEnabled() && !freeModel) {
       const local = !!freeProverModel();
-      // A known deep theorem? Said next to the button, before a paid model run goes into it.
-      const hard = await knownHardTheorem({ problemText, statement: formal_statement ?? `theorem ${theoremName} ${theoremType}` });
+      // `hard`: a known deep theorem or a kind of statement the program recognizes — said next to the button, before a paid model run goes into it.
       const offer = { ...modelOffer(), ...(local ? { free: true } : {}), ...(hard ? { hard } : {}) };
       return {
         attempted: true,
