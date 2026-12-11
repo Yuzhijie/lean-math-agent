@@ -59,7 +59,7 @@ import { POLY_DIVISOR_HEARTBEATS, polyDivisorScripts } from "./poly-divisor";
 import { universalDivisorScripts } from "./universal-divisor";
 import { fermatSumScripts } from "./fermat-sum";
 import { cubePowerScripts } from "./cube-prime-power";
-import { FLIP_CYCLE_HEARTBEATS, flipCycleScripts } from "./flip-cycle";
+import { FLIP_CYCLE_HEARTBEATS, flipCycleGeneralScripts, flipCycleScripts } from "./flip-cycle";
 import { DIGIT_CARDS_HEARTBEATS, digitCardsScripts } from "./digit-cards";
 import { CONIC_HEARTBEATS, conicCountScripts } from "./conic-count";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
@@ -263,7 +263,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -272,7 +272,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       const r = await verifyScripts(s, [...orderProofScripts(s.theoremType), ...selfDivisorScripts(s.theoremType), ...wolstenholmeScripts(s.theoremType), ...cubePowerScripts(s.theoremType)], budgetMs);
       if (r.proof) return r;
       // three neighbouring cells flipped on a circle: the boards reached are the image of a linear map over ZMod 2
-      const flip = flipCycleScripts(s.theoremType);
+      const flip = [...flipCycleScripts(s.theoremType), ...flipCycleGeneralScripts(s.theoremType)];
       if (flip.length) {
         const t = await verifyScripts(s, flip, budgetMs, FLIP_CYCLE_HEARTBEATS);
         if (t.proof) return t;
