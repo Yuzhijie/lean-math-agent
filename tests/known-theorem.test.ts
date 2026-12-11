@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ chatJson: vi.fn() }));
 vi.mock("@/lib/llm/client", async (orig) => ({ ...(await orig<typeof import("@/lib/llm/client")>()), chatJson: m.chatJson }));
 
-import { knownHardTheorem, regionStatement } from "@/lib/prover/known-theorem";
+import { countLimitStatement, knownHardTheorem, regionStatement } from "@/lib/prover/known-theorem";
 
 const args = { problemText: "求所有正整数对 (x, n) 使 x² + 7 = 2ⁿ", statement: "theorem t : {p : ℕ × ℕ | p.1 ^ 2 + 7 = 2 ^ p.2} = {(1, 3)}" };
 
@@ -71,5 +71,30 @@ describe("a statement that compares figures as point sets", () => {
     expect(m.chatJson).not.toHaveBeenCalled();
     vi.stubEnv("LEAN_HARD_CHECK", "off");
     expect(await knownHardTheorem({ statement: CARDS })).toBeUndefined();
+  });
+});
+
+const GOOD_PERMS = "theorem good_permutation_ratio_tendsto_exp_neg_two : Filter.Tendsto (fun n : ℕ => ((Finset.univ.filter (fun σ : Equiv.Perm (Fin n) => ∀ i : Fin n, ((σ i).val : ℤ) - (i.val : ℤ) ≠ 0 ∧ ((σ i).val : ℤ) - (i.val : ℤ) ≠ 1)).card : ℝ) / ((Nat.factorial n : ℕ) : ℝ)) Filter.atTop (nhds (Real.exp (-2)))";
+
+describe("the limit of a sequence defined by counting", () => {
+  it("is read off the statement", () => {
+    expect(countLimitStatement(GOOD_PERMS)).toBe(true);
+    expect(countLimitStatement("theorem t : Filter.Tendsto (fun n : ℕ => (Nat.card {s : Finset (Fin n) // s.card % 2 = 0} : ℝ) / 2 ^ n) Filter.atTop (nhds (1 / 2))")).toBe(true);
+    expect(countLimitStatement("theorem t : Tendsto (fun n : ℕ => (Set.ncard {k : ℕ | k < n ∧ Nat.Prime k} : ℝ) / n) atTop (𝓝 0)")).toBe(true);
+  });
+
+  it("is not a limit of a closed formula, nor a count without a limit", () => {
+    for (const st of [
+      "theorem t : Filter.Tendsto (fun n : ℕ => (1 + 1 / (n : ℝ)) ^ n) Filter.atTop (nhds (Real.exp 1))",
+      "theorem t : Filter.Tendsto (fun n : ℕ => ∑ k ∈ Finset.range n, (1 : ℝ) / 2 ^ k) Filter.atTop (nhds 2)",
+      "theorem t : (Finset.univ.filter (fun σ : Equiv.Perm (Fin 5) => ∀ i, σ i ≠ i)).card = 44",
+      "theorem t (n : ℕ) : n + 0 = n",
+    ])
+      expect(countLimitStatement(st)).toBe(false);
+  });
+
+  it("is warned about without asking the model", async () => {
+    expect(await knownHardTheorem({ problemText: "求极限", statement: GOOD_PERMS })).toEqual({ name: "", reason: "", kind: "count_limit" });
+    expect(m.chatJson).not.toHaveBeenCalled();
   });
 });

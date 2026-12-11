@@ -1428,7 +1428,19 @@ export default function Home() {
 
                       {leanProofAttempt.model_offer?.hard && !leanProofAttempt.success && (
                         <div data-testid="lean-hard-warning" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
-                          {leanProofAttempt.model_offer.hard.kind === "regions" ? (
+                          {leanProofAttempt.model_offer.hard.kind === "count_limit" ? (
+                            <>
+                              <div className="font-medium text-amber-600 dark:text-amber-400">
+                                {tr("这条陈述是“一个靠计数定义的数列的极限”", "This statement is the limit of a sequence defined by counting")}
+                              </div>
+                              <div className="mt-1 text-muted-foreground">
+                                {tr(
+                                  "要证明它，先得有一个对所有 n 成立的计数公式（通常是容斥），再逐项取极限并说明可以交换极限与求和。这两步在 Lean 里都很重，程序没有现成的路线，模型也很少证得出：多半会花掉十几分钟和相应的费用而没有结果。这个判断由程序按陈述的写法给出，是否尝试由你决定。",
+                                  "A proof needs a counting formula valid for every n (usually inclusion–exclusion) and then a limit taken term by term, with a reason why limit and sum may be exchanged. Both steps are heavy in Lean; the program has no route for them and the model rarely proves such a statement — most likely a quarter of an hour and its cost for no result. The program judges this from how the statement is written; whether to try is up to you.",
+                                )}
+                              </div>
+                            </>
+                          ) : leanProofAttempt.model_offer.hard.kind === "regions" ? (
                             <>
                               <div className="font-medium text-amber-600 dark:text-amber-400">
                                 {tr("这条陈述把图形写成了平面上的点集来比较", "This statement compares figures as sets of points in the plane")}

@@ -14,6 +14,13 @@
  * means arguing about the regions' boundaries for every angle and size; the program's geometry route
  * works on points with polynomial conditions and does not take such a statement, and the model's furthest
  * draft there proved one preparatory fact. regionStatement reads it off the statement itself.
+ *
+ * A third kind, likewise read off the statement (the owner, 2026-12-11: the permutations with
+ * σ(i) − i ∉ {0, 1}, their share of all n! tends to e⁻² — elementary, so the model's judgement above
+ * says nothing, yet the proof needs a counting formula for every n (inclusion–exclusion over a board
+ * Mathlib has no lemma for) and then a limit taken term by term; the program's decomposition named
+ * exactly those four pieces and proved none): countLimitStatement — the limit of a sequence that is
+ * defined by counting.
  */
 import { z } from "zod";
 import { chatJson } from "../llm/client";
@@ -24,7 +31,19 @@ export interface KnownTheorem {
   /** One sentence: what its proof needs. */
   reason: string;
   /** "regions" = the statement compares figures as point sets (decided by the program; name and reason are then empty and the page has the words). Absent = a known deep theorem, by the model. */
-  kind?: "regions";
+  kind?: "regions" | "count_limit";
+}
+
+/**
+ * Is the statement the limit of a sequence defined by counting? `Filter.Tendsto` along `atTop` of a
+ * function whose body counts something (`.card`, `Finset.card`, `Fintype.card`, `Nat.card`,
+ * `Set.ncard`). A limit of a closed formula (`(1 + 1 / n) ^ n`, a sum of explicit terms) is not this.
+ */
+export function countLimitStatement(statement: string): boolean {
+  const t = statement.replace(/\s+/g, " ");
+  const m = t.match(/Filter\.Tendsto \((.*)\) \(?Filter\.atTop\)?/) ?? t.match(/Tendsto \((.*)\) \(?atTop\)?/);
+  if (!m) return false;
+  return /\.card\b|\bFinset\.card\b|\bFintype\.card\b|\bNat\.card\b|\bSet\.ncard\b|\.ncard\b/.test(m[1]);
 }
 
 /**
@@ -65,6 +84,7 @@ export function hardCheckEnabled(): boolean {
 export async function knownHardTheorem(args: { problemText?: string; statement: string }): Promise<KnownTheorem | undefined> {
   if (!hardCheckEnabled()) return undefined;
   if (regionStatement(args.statement)) return { name: "", reason: "", kind: "regions" };
+  if (countLimitStatement(args.statement)) return { name: "", reason: "", kind: "count_limit" };
   try {
     const r = await chatJson({
       system: KNOWN_THEOREM_SYSTEM,
