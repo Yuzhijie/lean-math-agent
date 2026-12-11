@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WOLSTENHOLME_LEMMA, wolstenholmeScripts, wolstenholmeShape } from "@/lib/lean/wolstenholme";
+import { WOLSTENHOLME_LEMMA, wolstenholmeScripts, wolstenholmeShape, wolstenholmeBinomialShape } from "@/lib/lean/wolstenholme";
 import { planStages, PROVER_STAGES } from "@/lib/lean/prover-stages";
 
 const INT =
@@ -44,5 +44,41 @@ describe("the stage table", () => {
     const s = { sessionId: "t", theoremName: "t", theoremType: INT, useMathlib: true, huge: false };
     expect(PROVER_STAGES.find((x) => x.id === "order")!.fit(s)).toBe(2);
     expect(planStages(s).map((x) => x.stage.id).indexOf("order")).toBe(1);
+  });
+});
+
+describe("Wolstenholme's theorem in its binomial form", () => {
+  const SESSION = "(p : ℕ) (hp : p.Prime) (h5 : 5 ≤ p) : Nat.choose (2 * p - 1) (p - 1) % p ^ 3 = 1";
+
+  it("reads the remainder, the congruence and the divisibility, the binders before or after the colon", () => {
+    expect(wolstenholmeBinomialShape(SESSION)).toEqual({ p: "p", form: "mod", exponent: 3, universal: false });
+    expect(wolstenholmeBinomialShape(": ∀ q : ℕ, 5 ≤ q → Nat.Prime q → (2 * q - 1).choose (q - 1) ≡ 1 [MOD q ^ 3]")).toEqual({ p: "q", form: "modeq", exponent: 3, universal: true });
+    expect(wolstenholmeBinomialShape("(p : ℕ) (h : 4 < p) (hp : Nat.Prime p) : p ^ 2 ∣ Nat.choose (2 * p - 1) (p - 1) - 1")).toEqual({ p: "p", form: "dvd", exponent: 2, universal: false });
+    expect(wolstenholmeBinomialShape(SESSION.replace("% p ^ 3", "% p"))?.exponent).toBe(1);
+  });
+
+  it("does not read what is not the theorem", () => {
+    for (const t of [
+      SESSION.replace("= 1", "= 2"),
+      SESSION.replace("p ^ 3", "p ^ 4"), // false in general
+      SESSION.replace("(h5 : 5 ≤ p)", "(h5 : 3 ≤ p)"), // p = 3: C(5, 2) = 10 ≢ 1 mod 27
+      SESSION.replace("(hp : p.Prime) ", "(hp : 0 < p) "),
+      SESSION.replace("Nat.choose (2 * p - 1) (p - 1)", "Nat.choose (2 * p) p"),
+      "(n : ℕ) : n + 0 = n",
+    ]) {
+      expect(wolstenholmeBinomialShape(t)).toBeUndefined();
+      expect(wolstenholmeScripts(t)).toEqual([]);
+    }
+  });
+
+  it("writes the lemma and a glue for the form", () => {
+    const [a] = wolstenholmeScripts(SESSION);
+    expect(a).toContain("have wol_nat :");
+    expect(a).toContain("have hd : p ^ 3 ∣ Nat.choose (2 * p - 1) (p - 1) - 1 :=");
+    expect(a.trimEnd().endsWith("exact Nat.mod_eq_of_lt (Nat.one_lt_pow (by norm_num) (by omega))")).toBe(true);
+    const [b] = wolstenholmeScripts(": ∀ q : ℕ, 5 ≤ q → Nat.Prime q → (2 * q - 1).choose (q - 1) ≡ 1 [MOD q ^ 3]");
+    expect(b).toContain("\nintro p wh1 wh2\nhave wp : p.Prime := by assumption\n");
+    expect(b.trimEnd().endsWith("exact ((Nat.modEq_iff_dvd' hpos).2 hde).symm")).toBe(true);
+    expect(a).not.toMatch(/sorry|undefined/);
   });
 });

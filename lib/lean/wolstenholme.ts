@@ -210,7 +210,7 @@ export function wolstenholmeShape(theoremType: string): WolstenholmeShape | unde
 /** The proof of such a statement (empty when it is not one). */
 export function wolstenholmeScripts(theoremType: string): string[] {
   const s = wolstenholmeShape(theoremType);
-  if (!s) return [];
+  if (!s) return binomialScripts(theoremType);
   const key = s.int ? "wol_int" : "wol_nat";
   const five = s.int ? "(5 : ℤ)" : "5";
   const glue =
@@ -228,5 +228,112 @@ export function wolstenholmeScripts(theoremType: string): string[] {
           `  have hbad := h55.trans h5`,
           `  norm_num [Nat.factorial] at hbad`,
         ];
+  return [`${WOLSTENHOLME_LEMMA}\n${glue.join("\n")}`];
+}
+
+// ── the binomial form ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * C(2p − 1, p − 1) ≡ 1 (mod p³) for a prime p ≥ 5 — the theorem as it is usually stated (a session:
+ * "the remainder of C(2p − 1, p − 1) on division by p³"; the model's agent loop searched Mathlib for
+ * the theorem's name four times and wrote no proof — the library does not have it). From wol_nat:
+ * C · (p − 1)! · p! = (2p − 1)!, so p⁴ ∣ (C − 1) · p · (p − 1)!², and (p − 1)! is prime to p.
+ *
+ * Read: binders `(p : ℕ) (hp : p.Prime) (h5 : 5 ≤ p)` before the colon (the hypotheses in either
+ * order, under any names, the bound also as `p ≥ 5`, `4 < p`, `p > 4`) or the same as `∀ p : ℕ, … → … →`;
+ * the claim as `Nat.choose (2 * p - 1) (p - 1) % p ^ e = 1`, `… ≡ 1 [MOD p ^ e]` or
+ * `p ^ e ∣ Nat.choose (2 * p - 1) (p - 1) - 1`, e from 1 to 3 (`p` for e = 1), the coefficient also
+ * as `(2 * p - 1).choose (p - 1)`. Not read: C(2p, p) ≡ 2, the exponent 4 (false in general), a prime
+ * below 5, the harmonic-sum form.
+ */
+export interface WolstenholmeBinomialShape {
+  p: string;
+  form: "mod" | "modeq" | "dvd";
+  exponent: number;
+  /** The variable and its two hypotheses stand after the colon as `∀ p : ℕ, … → … →`. */
+  universal: boolean;
+}
+
+export function wolstenholmeBinomialShape(theoremType: string): WolstenholmeBinomialShape | undefined {
+  const t = theoremType.replace(/\s+/g, " ").trim();
+  if (!/choose/.test(t)) return undefined;
+  const prime = (p: string) => String.raw`(?:Nat\.Prime ${p}|${p}\.Prime)`;
+  const bound = (p: string) => String.raw`(?:5 ≤ ${p}|${p} ≥ 5|4 < ${p}|${p} > 4)`;
+  let p: string;
+  let claim: string;
+  let universal = false;
+  let m = t.match(new RegExp(String.raw`^\((${ID}) : ℕ\) \(${ID} : ([^)]+)\) \(${ID} : ([^)]+)\) : (.+)$`));
+  if (m) {
+    p = m[1];
+    const hyps = [m[2].trim(), m[3].trim()];
+    const isPrime = (h: string) => new RegExp(`^${prime(p)}$`).test(h);
+    const isBound = (h: string) => new RegExp(`^${bound(p)}$`).test(h);
+    if (!((isPrime(hyps[0]) && isBound(hyps[1])) || (isBound(hyps[0]) && isPrime(hyps[1])))) return undefined;
+    claim = m[4];
+  } else {
+    m = t.match(new RegExp(String.raw`^:? ?∀ (${ID}) : ℕ, (.+?) → (.+?) → (.+)$`));
+    if (!m) return undefined;
+    p = m[1];
+    const hyps = [m[2].trim(), m[3].trim()];
+    const isPrime = (h: string) => new RegExp(`^${prime(p)}$`).test(h);
+    const isBound = (h: string) => new RegExp(`^${bound(p)}$`).test(h);
+    if (!((isPrime(hyps[0]) && isBound(hyps[1])) || (isBound(hyps[0]) && isPrime(hyps[1])))) return undefined;
+    claim = m[4];
+    universal = true;
+  }
+  const C = String.raw`\(?(?:Nat\.choose \(2 \* ${p} - 1\) \(${p} - 1\)|\(2 \* ${p} - 1\)\.choose \(${p} - 1\))\)?`;
+  const P = String.raw`\(?${p}(?: \^ (\d+))?\)?`;
+  const forms: [WolstenholmeBinomialShape["form"], RegExp][] = [
+    ["mod", new RegExp(`^${C} % ${P} = 1$`)],
+    ["modeq", new RegExp(`^${C} ≡ 1 \\[MOD ${P}\\]$`)],
+    ["dvd", new RegExp(`^${P} ∣ ${C} - 1$`)],
+  ];
+  for (const [form, re] of forms) {
+    const f = claim.trim().match(re);
+    if (!f) continue;
+    const exponent = f[1] ? Number(f[1]) : 1;
+    if (exponent < 1 || exponent > 3) return undefined;
+    return { p, form, exponent, universal };
+  }
+  return undefined;
+}
+
+function binomialScripts(theoremType: string): string[] {
+  const s = wolstenholmeBinomialShape(theoremType);
+  if (!s) return [];
+  const p = s.universal ? "p" : s.p;
+  const glue = [
+    ...(s.universal ? ["intro p wh1 wh2"] : []),
+    `have wp : ${p}.Prime := by assumption`,
+    `have w5 : 5 ≤ ${p} := by omega`,
+    `have hw := wol_nat ${p} wp w5`,
+    `have hC : Nat.choose (2 * ${p} - 1) (${p} - 1) * (${p} - 1).factorial * ${p}.factorial = (2 * ${p} - 1).factorial := by`,
+    `  have h := Nat.choose_mul_factorial_mul_factorial (show ${p} - 1 ≤ 2 * ${p} - 1 by omega)`,
+    `  rwa [show 2 * ${p} - 1 - (${p} - 1) = ${p} by omega] at h`,
+    `have hpos : 1 ≤ Nat.choose (2 * ${p} - 1) (${p} - 1) := Nat.choose_pos (by omega)`,
+    `have hfac : ${p}.factorial = ${p} * (${p} - 1).factorial := (Nat.mul_factorial_pred wp.pos.ne').symm`,
+    // (C − 1) · p · (p − 1)!² is the difference of the lemma
+    `have he : (2 * ${p} - 1).factorial - ${p}.factorial * (${p} - 1).factorial = ${p} * ((Nat.choose (2 * ${p} - 1) (${p} - 1) - 1) * ((${p} - 1).factorial ^ 2)) := by`,
+    `  obtain ⟨c, hc⟩ : ∃ c, Nat.choose (2 * ${p} - 1) (${p} - 1) = c + 1 := ⟨_, (Nat.sub_add_cancel hpos).symm⟩`,
+    `  rw [← hC, hfac, hc, Nat.add_sub_cancel]`,
+    `  have : (c + 1) * (${p} - 1).factorial * (${p} * (${p} - 1).factorial) = ${p} * (c * (${p} - 1).factorial ^ 2) + ${p} * (${p} - 1).factorial * (${p} - 1).factorial := by ring`,
+    `  rw [this, Nat.add_sub_cancel]`,
+    `rw [he, show ${p} ^ 4 = ${p} * ${p} ^ 3 by ring] at hw`,
+    `have h3 : ${p} ^ 3 ∣ (Nat.choose (2 * ${p} - 1) (${p} - 1) - 1) * ((${p} - 1).factorial ^ 2) := Nat.dvd_of_mul_dvd_mul_left wp.pos hw`,
+    `have hcop : Nat.Coprime ${p} (${p} - 1).factorial := (Nat.Prime.coprime_iff_not_dvd wp).2 (fun h => by have := (wp.dvd_factorial).1 h; omega)`,
+    `have hd : ${p} ^ 3 ∣ Nat.choose (2 * ${p} - 1) (${p} - 1) - 1 := (Nat.Coprime.pow 3 2 hcop).dvd_of_dvd_mul_right h3`,
+    `have hde : ${p} ^ ${s.exponent} ∣ Nat.choose (2 * ${p} - 1) (${p} - 1) - 1 := (pow_dvd_pow ${p} (by norm_num : ${s.exponent} ≤ 3)).trans hd`,
+    ...(s.exponent === 1 ? [`rw [pow_one] at hde`] : []),
+    ...(s.form === "dvd"
+      ? ["exact hde"]
+      : s.form === "modeq"
+        ? ["exact ((Nat.modEq_iff_dvd' hpos).2 hde).symm"]
+        : [
+            "obtain ⟨k, hk⟩ := hde",
+            `have hCk : Nat.choose (2 * ${p} - 1) (${p} - 1) = ${s.exponent === 1 ? p : `${p} ^ ${s.exponent}`} * k + 1 := by rw [← hk]; exact (Nat.sub_add_cancel hpos).symm`,
+            "rw [hCk, Nat.mul_add_mod]",
+            `exact Nat.mod_eq_of_lt (${s.exponent === 1 ? "by omega" : `Nat.one_lt_pow (by norm_num) (by omega)`})`,
+          ]),
+  ];
   return [`${WOLSTENHOLME_LEMMA}\n${glue.join("\n")}`];
 }
