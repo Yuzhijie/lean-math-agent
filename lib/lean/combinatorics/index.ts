@@ -23,6 +23,7 @@ import { openRunner, scriptSource } from "../tactic-runner";
 import { closeFinite, introAll } from "./finite";
 import { splitLets, squash, stripParens } from "./lets";
 import { orbitEvalCommand, orbitScript, orbitShape, parseReps } from "./orbit";
+import { codeDigits, colorOrbitEvalCommand, colorOrbitScript, colorOrbitShape, parseCodes, type ColorOrbitShape } from "./orbit-color";
 import { circularScript, circularShape } from "./circular";
 import { parseLevels, rowEvalCommand, rowScript, rowShape, type RowShape } from "./rows";
 import { dualFamily, toggleEvalCommand, toggleScript, toggleShape } from "./toggle";
@@ -61,7 +62,7 @@ export function combinatorialFit(theoremType: string): 0 | 1 | 2 {
  * over every arrangement.
  */
 export function writtenCount(theoremType: string): boolean {
-  return looksCombinatorial(theoremType) && Boolean(circularShape(theoremType) || orbitShape(theoremType) || rowShape(theoremType) || toggleShape(theoremType));
+  return looksCombinatorial(theoremType) && Boolean(circularShape(theoremType) || orbitShape(theoremType) || colorOrbitShape(theoremType) || rowShape(theoremType) || toggleShape(theoremType));
 }
 
 export interface CombinatoricsProof {
@@ -77,6 +78,15 @@ async function countOrbits(session: { evaluate(c: string, t?: number): Promise<{
   const err = msgs.find((m) => m.severity === "error");
   if (err) return { error: err.data.split("\n")[0] };
   const reps = msgs.map((m) => parseReps(m.data)).find((r) => r !== undefined);
+  return reps ? { reps } : { error: "no list in Lean's output" };
+}
+
+/** Lean's own list of the orbits' representatives for a colouring count (orbit-color.ts), as codes. */
+async function countColorOrbits(session: { evaluate(c: string, t?: number): Promise<{ severity: string; data: string }[]> }, shape: ColorOrbitShape) {
+  const msgs = await session.evaluate(colorOrbitEvalCommand(shape), Number(process.env.COMBINATORICS_EVAL_TIMEOUT_MS ?? 60_000));
+  const err = msgs.find((m) => m.severity === "error");
+  if (err) return { error: err.data.split("\n")[0] };
+  const reps = msgs.map((m) => parseCodes(m.data)).find((r) => r !== undefined);
   return reps ? { reps } : { error: "no list in Lean's output" };
 }
 
@@ -103,14 +113,20 @@ async function countRows(session: { evaluate(c: string, t?: number): Promise<{ s
  */
 export async function countRefute(args: { theoremName: string; theoremType: string; useMathlib?: boolean }): Promise<{ counted: number; stated: number; reps: number[][]; kind: "orbits" | "rows" } | undefined> {
   const shape = orbitShape(args.theoremType);
-  const rows = shape ? undefined : rowShape(args.theoremType);
-  if (!shape && !rows) return undefined;
+  const colors = shape ? undefined : colorOrbitShape(args.theoremType);
+  const rows = shape || colors ? undefined : rowShape(args.theoremType);
+  if (!shape && !rows && !colors) return undefined;
   const opened = await openRunner({ theoremName: args.theoremName, theoremType: args.theoremType, useMathlib: args.useMathlib ?? true, timeLimitMs: 90_000, tacticTimeoutMs: 30_000, label: "combinatorics" });
   if (typeof opened === "string") return undefined;
   try {
     if (rows) {
       const r = await countRows(opened.session, rows);
       return r.count === undefined || r.count === rows.total ? undefined : { counted: r.count, stated: rows.total, reps: [], kind: "rows" };
+    }
+    if (colors) {
+      const r = await countColorOrbits(opened.session, colors);
+      if (!r.reps || r.reps.length === colors.total) return undefined;
+      return { counted: r.reps.length, stated: colors.total, reps: r.reps.map((m) => codeDigits(m, colors.n, colors.k)), kind: "orbits" };
     }
     if (!shape) return undefined;
     const r = await countOrbits(opened.session, shape);
@@ -175,6 +191,30 @@ export async function combinatoricsProof(args: {
           };
         } else {
           const tactics = orbitScript(shape, r.reps);
+          if (!tactics) reasons.push("orbits: the statement names a let the way the written proof names its own steps");
+          else {
+            const p = await verify(tactics, "orbits");
+            if (p) return { proof: p, reason: "" };
+          }
+        }
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        reasons.push(`orbits: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+      }
+    }
+    // 1b. orbits of colourings (orbit-color.ts)
+    const colors = shape ? undefined : colorOrbitShape(theoremType);
+    if (colors) {
+      try {
+        const r = await countColorOrbits(session, colors);
+        if (!r.reps) reasons.push(`orbits: Lean did not list the representatives (${r.error})`);
+        else if (r.reps.length !== colors.total) {
+          return {
+            reason: `Lean counts ${r.reps.length} orbits, the statement says ${colors.total}`,
+            counterexample: `${r.reps.length} ≠ ${colors.total}; representatives: ${JSON.stringify(r.reps.slice(0, 20).map((m) => codeDigits(m, colors.n, colors.k)))}`,
+          };
+        } else {
+          const tactics = colorOrbitScript(colors, r.reps);
           if (!tactics) reasons.push("orbits: the statement names a let the way the written proof names its own steps");
           else {
             const p = await verify(tactics, "orbits");

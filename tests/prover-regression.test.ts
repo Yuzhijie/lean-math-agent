@@ -21,6 +21,7 @@ import { processShape } from "@/lib/lean/optimize/process";
 import { looksCombinatorial } from "@/lib/lean/combinatorics";
 import { circularShape } from "@/lib/lean/combinatorics/circular";
 import { orbitShape } from "@/lib/lean/combinatorics/orbit";
+import { colorOrbitShape } from "@/lib/lean/combinatorics/orbit-color";
 import { rowShape } from "@/lib/lean/combinatorics/rows";
 import { inequalityFit, looksSymmetricInequality, polynomialInequalityFit } from "@/lib/lean/inequality";
 import { boundedMinScripts, orderProofScripts } from "@/lib/pipeline/lean-attempt";
@@ -300,7 +301,7 @@ describe("bench/provers.json", () => {
   });
 
   it("the special routes still recognise the statements they were written for", () => {
-    const shape: Record<string, (t: string) => unknown> = { "optimize/oddtown": oddtownShape, "optimize/process": processShape, "combinatorics/circular": circularShape, "combinatorics/orbit": orbitShape, "combinatorics/rows": rowShape, "inequality/symmetric": looksSymmetricInequality, "inequality/squares": (t) => polynomialInequalityFit(t) > 0 };
+    const shape: Record<string, (t: string) => unknown> = { "optimize/oddtown": oddtownShape, "optimize/process": processShape, "combinatorics/circular": circularShape, "combinatorics/orbit": orbitShape, "combinatorics/orbit-color": colorOrbitShape, "combinatorics/rows": rowShape, "inequality/symmetric": looksSymmetricInequality, "inequality/squares": (t) => polynomialInequalityFit(t) > 0 };
     const seen = new Set<string>();
     for (const c of cases) {
       const read = c.for ? shape[c.for] : undefined;
