@@ -44,6 +44,25 @@ describe("splitMathSegments", () => {
     ]);
   });
 
+  it("reads a formula that ends with spaces after its equals sign (a fill-in question's line)", () => {
+    expect(splitMathSegments("Fill in the blank: $356 \\times 25 + 644 \\times 25 = $ ____.")).toEqual([
+      { kind: "text", content: "Fill in the blank: " },
+      { kind: "inline", content: "356 \\times 25 + 644 \\times 25 = " },
+      { kind: "text", content: " ____." },
+    ]);
+    expect(splitMathSegments("Compute $(-48) \\div 6 + 5 \\times $ ____")[1]).toEqual({ kind: "inline", content: "(-48) \\div 6 + 5 \\times " });
+    expect(containsMath("$x + 1 = $ ____ and $y$")).toBe(true);
+  });
+
+  it("keeps prices as text, also around an equals sign", () => {
+    for (const t of [
+      "Then the cost would be 40 × $2 = $80.",
+      "the shortfall is $95 − $80 = $15.",
+      "each notebook for $3 and each pen for $2. Mia spends exactly $95. How many?",
+      "it costs $5 and then $ 10",
+    ]) expect(containsMath(t), t).toBe(false);
+  });
+
   it("does not pair currency-style $5 and $10", () => {
     expect(splitMathSegments("价格是 $5 和 $10 美元")).toEqual([
       { kind: "text", content: "价格是 $5 和 $10 美元" },

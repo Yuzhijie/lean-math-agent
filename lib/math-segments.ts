@@ -12,6 +12,10 @@
 //   - "$" preceded by a backslash ("\$") is treated as an escaped literal.
 //   - Inline content must start and end with a non-whitespace, non-"$" char,
 //     which blocks currency pairs like "$5 and $10" from pairing up.
+//     One exception: spaces before the closing "$" are allowed right after a
+//     relation or operator ("$48 \div 6 + 7 \times 3 - 5 = $ ____", the way a
+//     fill-in question is written — a whole exam showed its formulas as source).
+//     A price pair such as "40 × $2 = $80" stays text: the next rule.
 //   - The closing "$" must not be followed by a digit (extra price guard).
 //   - An unclosed "$" never matches, so the whole run stays plain text.
 //   - Empty display math ("$$ $$") is kept as literal text.
@@ -24,7 +28,7 @@ export type MathSegment =
 // Order matters: "$$...$$" must be tried before "$...$".
 // Group 1: $$ display, Group 2: \[ display, Group 3: $ inline, Group 4: \( inline.
 const SEGMENT_RE =
-  /(?<!\\)(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$((?=[^\s$])[^\n$]*?[^\s$])\$(?!\d)|\\\(([\s\S]+?)\\\))/g;
+  /(?<!\\)(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$((?=[^\s$])[^\n$]*?(?:[^\s$]|(?<=[=<>+\-×÷≤≥≠≈]|\\(?:times|div|le|leq|ge|geq|ne|neq|approx|cdot|pm)) +))\$(?!\d)|\\\(([\s\S]+?)\\\))/g;
 
 const SEGMENT_KINDS: MathSegment["kind"][] = [
   "display",
