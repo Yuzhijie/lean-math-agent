@@ -32,8 +32,9 @@ import { replayRecalled } from "../prover/replay";
 import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
 import { agentEnabled, proveByAgent } from "../prover/agent";
+import { proveByRepairChains } from "../prover/repair-chains";
 import { knownHardTheorem } from "../prover/known-theorem";
-import { proverPromptStyle } from "../llm/config";
+import { proverPromptStyle, proverRepairChains } from "../llm/config";
 import { proveBySketch } from "../prover/sketch";
 import type { LeanProofAttempt, NaturalLanguageSolution, ProgramStrategy } from "../types";
 import { loadConfig } from "../llm/config";
@@ -912,6 +913,30 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         else if (agent.best?.summary) limitations.push(lt(`最接近的一稿卡在：${agent.best.summary}`, `The closest draft failed at: ${agent.best.summary}`));
         if (agent.trace) limitations.push(lt(`每一稿和 Lean 的回复记录在 ${agent.trace}`, `Every draft and Lean's answer are recorded in ${agent.trace}`));
         if (agent.stopped === "cost") limitations.push(lt("达到本次费用上限后停止", "Stopped at this run's cost cap"));
+        return {
+          attempted: true,
+          success: false,
+          formal_statement,
+          failure_reason: lt("陈述通过了检查，但这次没有找到能通过 Lean 检查的证明", "The statement passed the checks, but no proof that Lean accepts was found this time"),
+          limitations: [...notes, lt(`已尝试：${tried.join("；")}`, `Tried: ${tried.join("; ")}`), ...limitations],
+        };
+      }
+      // A prover trained for repair chains (OProver: retrieved proofs, its last attempt and Lean's errors
+      // in one prompt, round after round — lib/prover/repair-chains.ts) works that way instead of
+      // sampling whole proofs under the native stage's five minutes.
+      if (proverRepairChains()) {
+        const chains = await scoped(() => proveByRepairChains({ sessionId, theoremName, theoremType, expectedSignature, problemText, config: { useMathlib } }));
+        if (chains.ok && chains.verification && chains.source) {
+          const last = chains.steps[chains.steps.length - 1];
+          notes.push(lt(`由本地模型 ${chains.model} 证出：第 ${last.chain + 1} 条修复链的第 ${last.round + 1} 轮`, `Proved by the local model ${chains.model}: chain ${last.chain + 1}, round ${last.round + 1}`));
+          return done(chains.verification, chains.source, { strategy: "whole_proof", attempts: chains.steps.length, rounds: chains.chains }, chains.tactics);
+        }
+        const why = { proof: "", chains: lt("用完了链数", "all chains used"), time: lt("用完了时间", "out of time"), cost: lt("达到费用上限", "cost cap reached"), no_reply: lt("模型没有应答", "the model did not answer"), unavailable: lt("Lean 不可用", "Lean is not available") }[chains.stopped];
+        tried.push(lt(`模型 ${chains.model} 的修复链 ${chains.chains} 条（共 ${chains.steps.length} 轮，每轮带上一稿和 Lean 的报错，${why}）`, `${chains.chains} repair chain(s) of the model ${chains.model} (${chains.steps.length} round(s), each with the last attempt and Lean's errors; ${why})`));
+        if (chains.unavailable) limitations.push(lt("Lean 当前不可用，模型的证明无法检查", "Lean is not available, so the model's proofs could not be checked"));
+        else if (chains.stopped === "no_reply") limitations.push(lt("本地模型的服务没有应答：请确认它已启动（LLM_PROVER_BASE_URL）", "The local model's server did not answer: check that it is running (LLM_PROVER_BASE_URL)"));
+        else if (chains.best?.summary) limitations.push(lt(`最接近的一稿卡在：${chains.best.summary}`, `The closest attempt failed at: ${chains.best.summary}`));
+        if (chains.trace) limitations.push(lt(`每一轮和 Lean 的回复记录在 ${chains.trace}`, `Every round and Lean's answer are recorded in ${chains.trace}`));
         return {
           attempted: true,
           success: false,

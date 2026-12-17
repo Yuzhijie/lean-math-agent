@@ -314,6 +314,19 @@ export function proverPromptStyle(): ProverPromptStyle {
   return first && /prover/i.test(first) ? "native" : "chat";
 }
 
+/**
+ * Does the prover work in repair chains (lib/prover/repair-chains.ts: the OProver loop — retrieved
+ * proofs, the last attempt and Lean's errors in one prompt, round after round)? LLM_PROVER_LOOP
+ * chains | whole; auto = when the prover model's name says OProver.
+ */
+export function proverRepairChains(): boolean {
+  const raw = (process.env.LLM_PROVER_LOOP ?? "auto").trim().toLowerCase();
+  if (raw === "chains") return true;
+  if (raw === "whole") return false;
+  const first = parseFallbackModels(process.env.LLM_PROVER_MODEL ?? process.env.LLM_PROVER_MODELS)[0];
+  return !!first && /oprover/i.test(first);
+}
+
 /** The first configured prover model's name (for progress messages), else "prover". */
 export function proverModelName(): string {
   return parseFallbackModels(process.env.LLM_PROVER_MODEL ?? process.env.LLM_PROVER_MODELS)[0] ?? "prover";

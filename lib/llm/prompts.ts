@@ -205,15 +205,27 @@ function indentBlock(s: string): string {
 // template (miniF2F-style header, informal statement as a doc comment, proof
 // plan first, then the complete Lean 4 code). No system message.
 
+/**
+ * The Lean file a native prover is asked to complete: the miniF2F-style header, the informal
+ * statement as a doc comment and the theorem — with `sorry`, or with `proof` (tactics) in its place.
+ */
+export function nativeProverCode(args: { theoremName: string; theoremType: string; problemText?: string; opens?: string[]; proof?: string }): string {
+  const opens = ["BigOperators", "Real", "Nat", "Topology", "Rat", ...(args.opens ?? [])].filter((o, i, all) => all.indexOf(o) === i);
+  const doc = args.problemText?.trim() ? `/-- ${args.problemText.trim().replace(/-\//g, "- /")} -/\n` : "";
+  const body = (args.proof ?? "sorry")
+    .split("\n")
+    .map((l) => (l.trim() ? `  ${l}` : l))
+    .join("\n");
+  return `import Mathlib\nimport Aesop\n\nset_option maxHeartbeats 400000\n\nopen ${opens.join(" ")}\n\n${doc}theorem ${args.theoremName} ${args.theoremType} := by\n${body}`;
+}
+
 export function nativeProverPrompt(args: {
   theoremName: string;
   theoremType: string;
   problemText?: string;
   opens?: string[];
 }): string {
-  const opens = ["BigOperators", "Real", "Nat", "Topology", "Rat", ...(args.opens ?? [])].filter((o, i, all) => all.indexOf(o) === i);
-  const doc = args.problemText?.trim() ? `/-- ${args.problemText.trim().replace(/-\//g, "- /")} -/\n` : "";
-  const code = `import Mathlib\nimport Aesop\n\nset_option maxHeartbeats 400000\n\nopen ${opens.join(" ")}\n\n${doc}theorem ${args.theoremName} ${args.theoremType} := by\n  sorry`;
+  const code = nativeProverCode(args);
   return (
     `Complete the following Lean 4 code:\n\n\`\`\`lean4\n${code}\n\`\`\`\n\n` +
     "Before producing the Lean 4 code to formally prove the given theorem, provide a detailed proof plan outlining the main proof steps and strategies.\n" +
