@@ -64,7 +64,10 @@ export function loadRepairChainsConfig(overrides: Partial<RepairChainsConfig> = 
     rounds: Math.max(1, Math.floor(envNumber("LEAN_CHAIN_ROUNDS", 4, 1))),
     budgetMs: envNumber("LEAN_CHAINS_BUDGET_MS", 45 * 60_000, 60_000),
     callMs: envNumber("LEAN_CHAIN_CALL_MS", 10 * 60_000, 30_000),
-    maxTokens: envNumber("LLM_PROVER_MAX_TOKENS", 16_384, 256),
+    // A reply is a plan and one proof. Measured on the owner's Mac (M4 Max, 8-bit): about 25–30 tokens a
+    // second, so the prover role's 16 384 tokens are ten minutes — the whole wait for one call — and a
+    // reply that long is a model rambling. 6 000 tokens are under four minutes.
+    maxTokens: envNumber("LEAN_CHAIN_MAX_TOKENS", 6_000, 256),
     temperature: envNumber("LLM_PROVER_TEMPERATURE", 1),
     topP: envNumber("LLM_PROVER_TOP_P", 0.999),
     references: Math.floor(envNumber("LEAN_CHAIN_REFERENCES", 2)),
@@ -124,6 +127,8 @@ export interface ChainStep {
   ok: boolean;
   errors: number;
   summary: string;
+  /** Characters of the model's reply. */
+  chars?: number;
   /** Not sent to Lean: a proof it cannot accept (native_decide, sorry), or one already checked in this run. */
   refused?: boolean;
 }
@@ -276,7 +281,9 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
           stopped = "cost";
           break outer;
         }
-        steps.push({ chain, round, ms: Date.now() - t0, parsed: false, ok: false, errors: 0, summary: `no reply: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 160) : String(e)}` });
+        const why = e instanceof Error ? e.message.split("\n")[0].slice(0, 160) : String(e);
+        steps.push({ chain, round, ms: Date.now() - t0, parsed: false, ok: false, errors: 0, summary: `no reply: ${why}` });
+        args.onProgress?.({ chain, round, status: "fail", detail: `no reply after ${Math.round((Date.now() - t0) / 1000)} s: ${why}` });
         // the server is down or every call times out: two in a row end the run
         if (++failures >= 2) {
           stopped = "no_reply";
@@ -287,7 +294,8 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
       // the model answers with a plan and one code block; prose alone is not a proof to check
       const tactics = /```/.test(reply) ? extractTactics(reply, args.theoremName) : undefined;
       if (!tactics) {
-        steps.push({ chain, round, ms: Date.now() - t0, parsed: false, ok: false, errors: 0, summary: "no Lean proof in the reply" });
+        steps.push({ chain, round, ms: Date.now() - t0, chars: reply.length, parsed: false, ok: false, errors: 0, summary: "no Lean proof in the reply" });
+        args.onProgress?.({ chain, round, status: "fail", detail: `no Lean proof in the reply (${reply.length} characters${reply.length > cfg.maxTokens * 2 ? ": cut off at the length limit" : ""})` });
         exchanges.push({ chain, round, prompt, reply, feedback: "" });
         // nothing to repair: the chain starts over
         continue outer;
@@ -310,7 +318,7 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
       const verification = await verify(args.sessionId, source, { theoremName: args.theoremName, expectedSignature: args.expectedSignature });
       const nErrors = verification.messages.filter((m) => m.severity === "error").length;
       const feedback = verification.ok ? "" : timeoutFeedback(formatVerificationFeedback(verification, source));
-      steps.push({ chain, round, ms: Date.now() - t0, parsed: true, ok: verification.ok, errors: nErrors, summary: verification.ok ? "" : summarizeFailure(verification) });
+      steps.push({ chain, round, ms: Date.now() - t0, chars: reply.length, parsed: true, ok: verification.ok, errors: nErrors, summary: verification.ok ? "" : summarizeFailure(verification) });
       exchanges.push({ chain, round, prompt, reply, feedback });
       if (verification.ok) {
         stopped = "proof";

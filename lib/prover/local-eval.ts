@@ -48,6 +48,8 @@ export interface LocalEvalMeta {
   budgetMin: number;
   references: number;
   heldOut: number;
+  /** Statements left out because the program's own routes prove them today. */
+  byProgram?: number;
 }
 
 const minutes = (ms: number) => (ms / 60_000).toFixed(1);
@@ -67,6 +69,7 @@ export function localEvalReport(rows: LocalEvalRow[], meta: LocalEvalMeta): stri
     `由 \`npx tsx scripts/local-prover-eval.ts\` 生成（${meta.date}${meta.commit ? `，提交 \`${meta.commit}\`` : ""}）。对象是已存会话里通过了检查、但程序没有证出的陈述；模型 ${meta.model} 按修复链工作（每轮带检索到的证明、上一稿和 Lean 的报错）。不调用收费模型。`,
     "",
     `- 预算：每条陈述 ${meta.chains} 条链 × 最多 ${meta.rounds} 轮，${meta.budgetMin} 分钟；每个提示带 ${meta.references} 条参考证明${meta.references === 0 ? "（不带检索）" : "（来自项目的证明记忆）"}。`,
+    ...(meta.byProgram ? [`- 另有 ${meta.byProgram} 条陈述程序现在自己就能证出，没有交给模型。`] : []),
     `- 留出题集 test 部分的题不在其中（按题目文本排除了 ${meta.heldOut} 条，不读、不列）。`,
     "",
     "## 结果",

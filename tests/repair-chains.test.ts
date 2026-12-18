@@ -149,7 +149,7 @@ describe("repair chains", () => {
     vi.stubEnv("LLM_PROVER_LOOP", "chains");
     expect(proverRepairChains()).toBe(true);
     vi.stubEnv("LEAN_CHAINS", "3");
-    expect(loadRepairChainsConfig()).toMatchObject({ chains: 3, rounds: 4, references: 2, temperature: 1 });
+    expect(loadRepairChainsConfig()).toMatchObject({ chains: 3, rounds: 4, references: 2, temperature: 1, maxTokens: 6000 });
   });
 });
 
@@ -164,7 +164,8 @@ describe("the local prover's evaluation", () => {
 
   it("reports how many were proved and how", () => {
     const row = (id: string, ok: boolean, round: number): LocalEvalRow => ({ id, problem: "题目 | 一", statement: "theorem t : True", ok, stopped: ok ? "proof" : "chains", chains: 1, rounds: round, ...(ok ? { provedAt: { chain: 1, round } } : { best: "unknown identifier" }), references: 2, ms: 120_000, steps: Array.from({ length: round }, (_, i) => ({ chain: 0, round: i, ms: 1, parsed: true, ok: ok && i === round - 1, errors: 1, summary: "" })) });
-    const md = localEvalReport([row("a", true, 1), row("b", true, 3), row("c", false, 4), { ...row("d", false, 1), stopped: "no_reply" }], { date: "2026-12-18", model: "OProver-8B", chains: 8, rounds: 4, budgetMin: 45, references: 2, heldOut: 3 });
+    const md = localEvalReport([row("a", true, 1), row("b", true, 3), row("c", false, 4), { ...row("d", false, 1), stopped: "no_reply" }], { date: "2026-12-18", model: "OProver-8B", chains: 8, rounds: 4, budgetMin: 45, references: 2, heldOut: 3, byProgram: 2 });
+    expect(md).toContain("另有 2 条陈述程序现在自己就能证出");
     expect(md).toContain("**证出 2/3**（另有 1 条因模型或 Lean 没有应答而没有结果）");
     expect(md).toContain("1 条在链的第一轮证出，1 条靠按报错修改证出");
     expect(md).toContain("排除了 3 条");
