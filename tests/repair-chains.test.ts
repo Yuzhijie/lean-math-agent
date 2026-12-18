@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chainReferences, loadRepairChainsConfig, oproverPrompt, proveByRepairChains, referenceText } from "@/lib/prover/repair-chains";
+import { chainReferences, loadRepairChainsConfig, oproverPrompt, proveByRepairChains, referenceText, refusedWithoutLean, timeoutFeedback } from "@/lib/prover/repair-chains";
 import { nativeProverCode, nativeProverPrompt } from "@/lib/llm/prompts";
 import { proverRepairChains } from "@/lib/llm/config";
 import { localEvalItems, localEvalReport, type LocalEvalRow } from "@/lib/prover/local-eval";
@@ -55,7 +55,7 @@ describe("OProver's prompt", () => {
 describe("repair chains", () => {
   it("repairs inside a chain with the last attempt and Lean's errors", async () => {
     const prompts: string[] = [];
-    const ask = vi.fn(async (p: string) => {
+    const ask = vi.fn(async (p: string, _o?: unknown) => {
       prompts.push(p);
       return prompts.length === 1 ? reply("simp_all_wrong") : reply("simp");
     });
@@ -105,6 +105,37 @@ describe("repair chains", () => {
     const u = await proveByRepairChains({ ...base, ask: async () => reply("simp"), verify: (async () => ({ ok: false, status: "unavailable", messages: [], sorries: [], durationMs: 0 })) as never });
     expect(u.unavailable).toBe(true);
     expect(u.stopped).toBe("unavailable");
+  });
+
+  it("does not send native_decide or a repeated proof to Lean, and says why", async () => {
+    const prompts: string[] = [];
+    const replies = [reply("native_decide"), reply("omega_wrong"), reply("omega_wrong"), reply("simp")];
+    const ask = async (p: string) => {
+      prompts.push(p);
+      return replies[prompts.length - 1];
+    };
+    const verify = vi.fn(async (_s: string, source: string) => (source.includes("omega_wrong") ? failResult("Lean REPL command timed out after 120000ms") : okResult));
+    const r = await proveByRepairChains({ ...base, ask, verify: verify as never, note: "Note: about 8.3e9 cases.", config: { chains: 2, rounds: 4 } });
+    expect(r.ok).toBe(true);
+    // Lean saw the timed-out proof once and the right one once
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(r.steps.map((s) => [s.chain, s.round, !!s.refused])).toEqual([[0, 0, true], [0, 1, false], [0, 2, true], [1, 0, false]]);
+    expect(prompts[0]).toContain("Note: about 8.3e9 cases.");
+    expect(prompts[1]).toContain("`native_decide` is not accepted");
+    expect(prompts[2]).toContain("Sending the same proof again will time out again");
+    // the repeated proof ended its chain: the next prompt is a fresh start
+    expect(prompts[3]).toContain("No previous attempt");
+  });
+
+  it("names the closest attempt among those Lean judged", async () => {
+    const replies = [reply("native_decide"), reply("slow"), reply("linarith")];
+    let n = 0;
+    const verify = async (_s: string, source: string) => (source.includes("slow") ? failResult("Lean REPL command timed out after 120000ms") : failResult("linarith failed"));
+    const r = await proveByRepairChains({ ...base, ask: async () => replies[n++], verify: verify as never, config: { chains: 1, rounds: 3 } });
+    expect(r.best?.summary).toContain("linarith failed");
+    expect(refusedWithoutLean("intro x\n  simp")).toBeUndefined();
+    expect(refusedWithoutLean("exact sorry")).toContain("sorry");
+    expect(timeoutFeedback("unknown identifier foo")).toBe("unknown identifier foo");
   });
 
   it("is switched on by the model's name or LLM_PROVER_LOOP", () => {

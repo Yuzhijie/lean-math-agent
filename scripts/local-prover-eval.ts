@@ -22,6 +22,7 @@ import { withFreeModelsOnly } from "../lib/llm/free-models";
 import { withEvalMode } from "../lib/eval-mode";
 import { parseHeldout } from "../lib/e2e/heldout";
 import { loadRepairChainsConfig, proveByRepairChains } from "../lib/prover/repair-chains";
+import { tooManyToCount } from "../lib/lean/prover-stages";
 import { localEvalItems, localEvalReport, type LocalEvalRow } from "../lib/prover/local-eval";
 
 function arg(name: string): string | undefined {
@@ -90,6 +91,7 @@ async function main(): Promise<void> {
           theoremType: item.theoremType,
           expectedSignature: item.expectedSignature,
           problemText: item.problem,
+          note: tooManyToCount(item.theoremType) ? "Note: the statement ranges over far too many cases to compute. decide, native_decide, rfl, simp or norm_num over the range cannot finish. The proof must derive the result from the structure." : undefined,
           config: cfg,
           onProgress: (p) => {
             if (p.status === "fail" || p.status === "ok") console.log(`    chain ${p.chain + 1} round ${p.round + 1}: ${p.status === "ok" ? "PROVED" : p.detail}`);

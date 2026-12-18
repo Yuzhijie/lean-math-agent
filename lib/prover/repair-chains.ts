@@ -124,6 +124,8 @@ export interface ChainStep {
   ok: boolean;
   errors: number;
   summary: string;
+  /** Not sent to Lean: a proof it cannot accept (native_decide, sorry), or one already checked in this run. */
+  refused?: boolean;
 }
 
 export type ChainsStop = "proof" | "chains" | "time" | "cost" | "no_reply" | "unavailable";
@@ -153,6 +155,8 @@ export interface RepairChainsArgs {
   expectedSignature?: string;
   problemText?: string;
   opens?: string[];
+  /** A warning for the model, put after the problem in the file's doc comment (e.g. "the range is too large to compute over"). */
+  note?: string;
   config?: Partial<RepairChainsConfig>;
   onProgress?: (p: { chain: number; round: number; status: "sampling" | "verifying" | "ok" | "fail"; detail: string }) => void;
   /** Candidate references, most similar first (default: the proof memory's ten most similar). */
@@ -182,6 +186,25 @@ function writeTrace(args: RepairChainsArgs, result: RepairChainsResult, exchange
   return path.relative(process.cwd(), file);
 }
 
+/**
+ * A proof Lean need not be asked about, with what the model is told instead. The first real run
+ * (2026-12-18: the triples mod 2027 with x² + y² + z² ≡ 1 — 2027³ of them) was 28 rounds of
+ * `native_decide`, each costing a Lean worker its two minutes before the same "timed out" came back.
+ */
+export function refusedWithoutLean(tactics: string): string | undefined {
+  if (/\bnative_decide\b/.test(tactics)) {
+    return "error: `native_decide` is not accepted: it trusts the compiler instead of the kernel (its axiom is not allowed here), and on a statement of this size it does not finish either. Do not use `native_decide`, and do not replace it by `decide`, `rfl`, `simp` or `norm_num` over the whole range. Prove the statement by a mathematical argument.";
+  }
+  if (/\b(sorry|admit)\b/.test(tactics)) return "error: the proof contains `sorry`: every step must be proved.";
+  return undefined;
+}
+
+/** Lean's "timed out" says nothing a model can act on: say what it means. */
+export function timeoutFeedback(feedback: string): string {
+  if (!/timed out|deterministic\) timeout|maximum number of heartbeats/i.test(feedback)) return feedback;
+  return `${feedback}\n\nThis means a tactic in the proof is too expensive: Lean did not finish it. A computation over the whole range of the statement (decide, rfl, simp or norm_num unfolding the set, interval_cases over a large interval) cannot finish. Sending the same proof again will time out again: use a different argument that derives the result from the structure.`;
+}
+
 export async function proveByRepairChains(args: RepairChainsArgs): Promise<RepairChainsResult> {
   const cfg = loadRepairChainsConfig(args.config);
   const verify = args.verify ?? verifyLeanSource;
@@ -194,14 +217,19 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
   const steps: ChainStep[] = [];
   const exchanges: { chain: number; round: number; prompt: string; reply: string; feedback: string }[] = [];
   const candidates = args.references ?? (cfg.references > 0 ? await memoryReferences(args) : []);
-  const code = nativeProverCode({ theoremName: args.theoremName, theoremType: args.theoremType, problemText: args.problemText, opens: args.opens });
+  const informal = [args.problemText?.trim(), args.note?.trim()].filter(Boolean).join("\n\n") || undefined;
+  const code = nativeProverCode({ theoremName: args.theoremName, theoremType: args.theoremType, problemText: informal, opens: args.opens });
+  // a proof already checked in this run is not checked again (a model answering a timeout with the same proof)
+  const seen = new Map<string, { errors: number; summary: string; feedback: string }>();
   const model = proverModelName();
   let stopped: ChainsStop = "chains";
   let chainsRun = 0;
   let failures = 0;
 
   const finish = (partial: Partial<RepairChainsResult>): RepairChainsResult => {
-    const ranked = [...steps].filter((s) => !s.ok).sort((a, b) => Number(b.parsed) - Number(a.parsed) || a.errors - b.errors);
+    // the closest attempt: one Lean judged, not one that timed out or was refused unchecked
+    const judged = (x: ChainStep) => x.parsed && !x.refused && !/timed out|timeout/i.test(x.summary);
+    const ranked = [...steps].filter((x) => !x.ok).sort((a, b) => Number(judged(b)) - Number(judged(a)) || Number(b.parsed) - Number(a.parsed) || a.errors - b.errors);
     const b = ranked[0];
     const result: RepairChainsResult = {
       ok: false,
@@ -264,11 +292,24 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
         // nothing to repair: the chain starts over
         continue outer;
       }
+      const key = tactics.replace(/\s+/g, " ").trim();
+      const refusal = refusedWithoutLean(tactics);
+      const known = refusal ? { errors: 1, summary: refusal.replace(/^error: /, "").split(":")[0], feedback: refusal } : seen.get(key);
+      if (known) {
+        steps.push({ chain, round, ms: Date.now() - t0, parsed: true, ok: false, errors: known.errors, summary: known.summary, refused: true });
+        exchanges.push({ chain, round, prompt, reply, feedback: known.feedback });
+        args.onProgress?.({ chain, round, status: "fail", detail: refusal ? known.summary : "the same proof as before" });
+        // the same proof once more: the chain has nothing new to offer
+        if (!refusal) continue outer;
+        previous = nativeProverCode({ theoremName: args.theoremName, theoremType: args.theoremType, problemText: informal, opens: args.opens, proof: tactics });
+        errors = known.feedback;
+        continue;
+      }
       args.onProgress?.({ chain, round, status: "verifying", detail: `chain ${chain + 1}, round ${round + 1}` });
       const source = assembleLeanSource({ theoremName: args.theoremName, theoremType: args.theoremType, stepCodes: [tactics], useMathlib: cfg.useMathlib, opens: args.opens });
       const verification = await verify(args.sessionId, source, { theoremName: args.theoremName, expectedSignature: args.expectedSignature });
       const nErrors = verification.messages.filter((m) => m.severity === "error").length;
-      const feedback = verification.ok ? "" : formatVerificationFeedback(verification, source);
+      const feedback = verification.ok ? "" : timeoutFeedback(formatVerificationFeedback(verification, source));
       steps.push({ chain, round, ms: Date.now() - t0, parsed: true, ok: verification.ok, errors: nErrors, summary: verification.ok ? "" : summarizeFailure(verification) });
       exchanges.push({ chain, round, prompt, reply, feedback });
       if (verification.ok) {
@@ -281,7 +322,8 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
         return finish({ unavailable: true });
       }
       args.onProgress?.({ chain, round, status: "fail", detail: summarizeFailure(verification, 120) });
-      previous = nativeProverCode({ theoremName: args.theoremName, theoremType: args.theoremType, problemText: args.problemText, opens: args.opens, proof: tactics });
+      seen.set(key, { errors: nErrors, summary: summarizeFailure(verification), feedback });
+      previous = nativeProverCode({ theoremName: args.theoremName, theoremType: args.theoremType, problemText: informal, opens: args.opens, proof: tactics });
       errors = feedback;
     }
   }

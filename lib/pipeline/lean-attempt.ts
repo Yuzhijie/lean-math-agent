@@ -925,7 +925,15 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
       // in one prompt, round after round — lib/prover/repair-chains.ts) works that way instead of
       // sampling whole proofs under the native stage's five minutes.
       if (proverRepairChains()) {
-        const chains = await scoped(() => proveByRepairChains({ sessionId, theoremName, theoremType, expectedSignature, problemText, config: { useMathlib } }));
+        const chains = await scoped(() => proveByRepairChains({
+          sessionId,
+          theoremName,
+          theoremType,
+          expectedSignature,
+          problemText,
+          note: tooMany ? `Note: the statement ranges over about ${sizeText(cases!)} cases. decide, native_decide, rfl, simp or norm_num over the range cannot finish. The proof must derive the count from the structure (bijections, character sums, counting in cyclic groups).` : undefined,
+          config: { useMathlib },
+        }));
         if (chains.ok && chains.verification && chains.source) {
           const last = chains.steps[chains.steps.length - 1];
           notes.push(lt(`由本地模型 ${chains.model} 证出：第 ${last.chain + 1} 条修复链的第 ${last.round + 1} 轮`, `Proved by the local model ${chains.model}: chain ${last.chain + 1}, round ${last.round + 1}`));
@@ -935,7 +943,13 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
         tried.push(lt(`模型 ${chains.model} 的修复链 ${chains.chains} 条（共 ${chains.steps.length} 轮，每轮带上一稿和 Lean 的报错，${why}）`, `${chains.chains} repair chain(s) of the model ${chains.model} (${chains.steps.length} round(s), each with the last attempt and Lean's errors; ${why})`));
         if (chains.unavailable) limitations.push(lt("Lean 当前不可用，模型的证明无法检查", "Lean is not available, so the model's proofs could not be checked"));
         else if (chains.stopped === "no_reply") limitations.push(lt("本地模型的服务没有应答：请确认它已启动（LLM_PROVER_BASE_URL）", "The local model's server did not answer: check that it is running (LLM_PROVER_BASE_URL)"));
-        else if (chains.best?.summary) limitations.push(lt(`最接近的一稿卡在：${chains.best.summary}`, `The closest attempt failed at: ${chains.best.summary}`));
+        const unchecked = chains.steps.filter((x) => x.refused).length;
+        if (unchecked) limitations.push(lt(`其中 ${unchecked} 轮的证明没有送去 Lean：用了不被接受的 native_decide，或与之前的证明完全相同`, `${unchecked} of the rounds were not sent to Lean: they used native_decide, which is not accepted, or repeated an earlier proof`));
+        if (chains.unavailable) {
+          // said above
+        } else if (chains.stopped === "no_reply") {
+          // said above
+        } else if (chains.best?.summary) limitations.push(lt(`最接近的一稿卡在：${chains.best.summary}`, `The closest attempt failed at: ${chains.best.summary}`));
         if (chains.trace) limitations.push(lt(`每一轮和 Lean 的回复记录在 ${chains.trace}`, `Every round and Lean's answer are recorded in ${chains.trace}`));
         return {
           attempted: true,
