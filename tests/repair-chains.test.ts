@@ -149,7 +149,7 @@ describe("repair chains", () => {
     vi.stubEnv("LLM_PROVER_LOOP", "chains");
     expect(proverRepairChains()).toBe(true);
     vi.stubEnv("LEAN_CHAINS", "3");
-    expect(loadRepairChainsConfig()).toMatchObject({ chains: 3, rounds: 4, references: 2, temperature: 1, maxTokens: 6000 });
+    expect(loadRepairChainsConfig()).toMatchObject({ chains: 3, rounds: 4, references: 2, temperature: 1, maxTokens: 12000 });
   });
 });
 

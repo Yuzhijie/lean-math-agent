@@ -63,11 +63,12 @@ export function loadRepairChainsConfig(overrides: Partial<RepairChainsConfig> = 
     chains: Math.max(1, Math.floor(envNumber("LEAN_CHAINS", 8, 1))),
     rounds: Math.max(1, Math.floor(envNumber("LEAN_CHAIN_ROUNDS", 4, 1))),
     budgetMs: envNumber("LEAN_CHAINS_BUDGET_MS", 45 * 60_000, 60_000),
-    callMs: envNumber("LEAN_CHAIN_CALL_MS", 10 * 60_000, 30_000),
-    // A reply is a plan and one proof. Measured on the owner's Mac (M4 Max, 8-bit): about 25–30 tokens a
-    // second, so the prover role's 16 384 tokens are ten minutes — the whole wait for one call — and a
-    // reply that long is a model rambling. 6 000 tokens are under four minutes.
-    maxTokens: envNumber("LEAN_CHAIN_MAX_TOKENS", 6_000, 256),
+    callMs: envNumber("LEAN_CHAIN_CALL_MS", 12 * 60_000, 30_000),
+    // A reply is a plan and one proof, and the plan comes first. Measured on the owner's Mac (M4 Max,
+    // 8-bit): about 27 tokens a second. At the prover role's 16 384 tokens a call fills its whole wait;
+    // at 6 000 (the first guess) 8 of 11 replies of a run were cut off inside the plan, before any
+    // Lean — a round of three minutes with nothing to check. 12 000 tokens are about 7.5 minutes.
+    maxTokens: envNumber("LEAN_CHAIN_MAX_TOKENS", 12_000, 256),
     temperature: envNumber("LLM_PROVER_TEMPERATURE", 1),
     topP: envNumber("LLM_PROVER_TOP_P", 0.999),
     references: Math.floor(envNumber("LEAN_CHAIN_REFERENCES", 2)),
