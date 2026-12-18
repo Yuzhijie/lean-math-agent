@@ -1,4 +1,4 @@
-import { freeModelsOnly, isFreeEndpoint } from "./free-models";
+import { freeModelsOnly, isFreeEndpoint, isLocalUrl } from "./free-models";
 import { z } from "zod";
 import { isOpenAiReasoningModel, loadConfig, LlmConfigError, type LlmConfig, type ModelEndpoint, type ModelRole, type ReasoningEffort } from "./config";
 import { buildCacheKey, getGlobalCache } from "./cache";
@@ -338,7 +338,12 @@ export function buildRequestBody(
   options: CallOptions,
 ): Record<string, unknown> {
   const byName = isOpenAiReasoningModel(endpoint.model);
-  const configuredEffort = config.roleReasoningEffort[role] ?? config.reasoningEffort;
+  // The general LLM_REASONING_EFFORT is set for the hosted model; a model served on this machine does
+  // not inherit it (only an effort set for its own role). Inherited, it switched the sampling
+  // parameters off and added the reasoning budget to the reply limit: OProver-8B behind mlx_lm.server
+  // ran without the temperature it was asked at — the server's default is greedy, so every chain of a
+  // run wrote the same proof — and with 22 384 tokens to fill instead of 6 000, past the call's time.
+  const configuredEffort = config.roleReasoningEffort[role] ?? (isLocalUrl(endpoint.baseUrl) ? undefined : config.reasoningEffort);
   // A per-call effort only overrides where reasoning is in play (a
   // reasoning model, or an effort configured for it); other models would
   // reject the parameter.

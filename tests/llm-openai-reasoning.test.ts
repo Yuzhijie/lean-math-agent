@@ -152,6 +152,26 @@ describe("request body for non-OpenAI models", () => {
     expect(body.max_tokens).toBeUndefined();
   });
 
+  it("a prover served on this machine does not inherit the general reasoning effort", () => {
+    process.env.LLM_BASE_URL = "https://openrouter.ai/api/v1";
+    process.env.LLM_MODEL = "anthropic/claude-haiku-5.5";
+    process.env.LLM_REASONING_EFFORT = "high";
+    process.env.LLM_PROVER_MODEL = "/Users/x/models/OProver-8B-8bit";
+    process.env.LLM_PROVER_BASE_URL = "http://127.0.0.1:8080/v1";
+    const cfg = loadConfig();
+    const prover = buildRequestBody(cfg, cfg.roles.prover[0], "prover", MESSAGES, { temperature: 1, topP: 0.999, maxTokens: 6000 });
+    expect(prover).toMatchObject({ temperature: 1, top_p: 0.999, max_tokens: 6000 });
+    expect(prover.reasoning_effort).toBeUndefined();
+    expect(prover.reasoning).toBeUndefined();
+    // the hosted general model keeps it
+    const general = buildRequestBody(cfg, cfg.roles.general[0], "general", MESSAGES, { temperature: 0.2, maxTokens: 4096 });
+    expect(general).toMatchObject({ reasoning: { effort: "high" }, max_tokens: 4096 + 16_384 });
+    // an effort set for the local prover itself still counts
+    process.env.LLM_PROVER_REASONING_EFFORT = "low";
+    const cfg2 = loadConfig();
+    expect(buildRequestBody(cfg2, cfg2.roles.prover[0], "prover", MESSAGES, { maxTokens: 100 })).toMatchObject({ reasoning_effort: "low" });
+  });
+
   it("mixed chains: a Qwen general model with a gpt-5.6-luna prover each get their own dialect", async () => {
     process.env.LLM_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1";
     process.env.LLM_MODEL = "qwen3.8-max";

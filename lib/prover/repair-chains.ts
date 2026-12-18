@@ -216,7 +216,7 @@ export async function proveByRepairChains(args: RepairChainsArgs): Promise<Repai
   const ask =
     args.ask ??
     (async (prompt, o) =>
-      (await sampleText({ messages: [{ role: "user", content: prompt }], n: 1, role: "prover", temperature: o.temperature, topP: o.topP, maxTokens: o.maxTokens, timeoutMs: o.timeoutMs, timeoutIsLimit: "the local prover's time for this proof is used up" }))[0] ?? "");
+      (await sampleText({ messages: [{ role: "user", content: prompt }], n: 1, role: "prover", keepLanguage: true, temperature: o.temperature, topP: o.topP, maxTokens: o.maxTokens, timeoutMs: o.timeoutMs, timeoutIsLimit: "the local prover's time for this proof is used up" }))[0] ?? "");
   const started = Date.now();
   const left = () => cfg.budgetMs - (Date.now() - started);
   const steps: ChainStep[] = [];
