@@ -54,6 +54,8 @@ beforeEach(() => {
   for (const f of Object.values(m)) f.mockReset();
   // These cases are about the whole-proof loop (a native prover model, or LEAN_AGENT=off); the agent loop has its own below / in prover-agent.test.ts.
   vi.stubEnv("LEAN_AGENT", "off");
+  // the offer of a model proof (the Lean tab's button) is off by default since 2026-12-19; these cases are about it
+  vi.stubEnv("LEAN_MODEL_BUTTON", "on");
   m.proveBySketch.mockResolvedValue({ ok: false, unavailable: false, sketches: 0, holes: 0, holesSolved: 0, holesByProver: 0, holesByProgram: 0, llmCalls: 0, log: "", durationMs: 1 });
   m.autoformalize.mockResolvedValue(GCD);
   m.checkLeanAvailable.mockResolvedValue({ ok: true });
@@ -179,6 +181,18 @@ describe("the problem's other accepted statements", () => {
 });
 
 describe("the program first, the model only when asked", () => {
+  it("offers no model proof by default: the run ends with what the program tried", async () => {
+    vi.stubEnv("LEAN_MODEL_BUTTON", "");
+    const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
+    expect(a.success).toBe(false);
+    expect(a.statement_accepted).toBe(true);
+    expect(a.model_offer).toBeUndefined();
+    expect(m.proveWholeTheorem).not.toHaveBeenCalled();
+    expect(a.failure_reason).toBe("陈述通过了检查，但程序没有证出（整体证明和分段证明都试过）");
+    expect(a.failure_reason).not.toMatch(/模型/);
+    expect(a.limitations?.some((l) => l.startsWith("已尝试："))).toBe(true);
+  });
+
   it("stops after the program's routes and offers the model, without a model proof call", async () => {
     const a = await attemptLeanFormalization("p", { answer: "1", prover: "program" });
     expect(a.success).toBe(false);

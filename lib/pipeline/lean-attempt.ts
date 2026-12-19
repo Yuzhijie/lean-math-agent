@@ -80,6 +80,16 @@ export interface LeanAttemptContext {
 }
 
 /** The model that would write the proofs and its price per million tokens, for the offer. */
+/**
+ * Is a model proof offered after the program's routes fail (the Lean tab's button)? Off since
+ * 2026-12-19 on the owner's word ("移除模型证明的按钮"): in every real run read so far — six of the
+ * paid model, four statements with the local one — the model proved nothing the program had not.
+ * `LEAN_MODEL_BUTTON=on` brings the offer, and with it the button, back.
+ */
+export function modelButton(): boolean {
+  return /^(on|true|1|yes)$/i.test((process.env.LEAN_MODEL_BUTTON ?? "").trim());
+}
+
 function modelOffer(): NonNullable<LeanProofAttempt["model_offer"]> {
   try {
     const cfg = loadConfig();
@@ -870,6 +880,17 @@ async function attemptLean(problemText: string, ctx: LeanAttemptContext, mark: {
       const local = !!freeProverModel();
       // `hard`: a known deep theorem or a kind of statement the program recognizes — said next to the button, before a paid model run goes into it.
       const offer = { ...modelOffer(), ...(local ? { free: true } : {}), ...(hard ? { hard } : {}) };
+      // no button: the run ends here, and says so without pointing at a model
+      if (!modelButton()) {
+        return {
+          attempted: true,
+          success: false,
+          formal_statement,
+          statement_accepted: true,
+          failure_reason: lt("陈述通过了检查，但程序没有证出（整体证明和分段证明都试过）", "The statement passed the checks, but the program did not prove it (as a whole and in pieces)"),
+          limitations: [...notes, lt(`已尝试：${tried.join("；")}`, `Tried: ${tried.join("; ")}`), ...limitations],
+        };
+      }
       return {
         attempted: true,
         success: false,
