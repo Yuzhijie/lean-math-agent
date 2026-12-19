@@ -63,6 +63,7 @@ import { FLIP_CYCLE_HEARTBEATS, flipCycleGeneralScripts, flipCycleScripts } from
 import { DIGIT_CARDS_HEARTBEATS, digitCardsScripts } from "./digit-cards";
 import { CONIC_HEARTBEATS, conicCountScripts } from "./conic-count";
 import { POWER_RESIDUE_HEARTBEATS, powerResidueScripts } from "./power-residue";
+import { POWER_ROOTS_HEARTBEATS, powerRootsScripts } from "./power-roots";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -202,7 +203,15 @@ export function tooManyToCount(theoremType: string): boolean {
   const sizes: number[] = [];
   const add = (base: string, exp?: string) => sizes.push(Number(exp ?? 1) * Math.log10(Math.max(1, Number(base))));
   for (const m of t.matchAll(/Finset\.(?:Icc|Ico|Ioc|Ioo) \(?-?\d+(?: ?: ?[ℤℕ])?\)? \(?(\d+)(?: ?\^ ?(\d+))?/g)) add(m[1], m[2]);
-  for (const m of t.matchAll(/Finset\.range \(?(\d+)(?: ?\^ ?(\d+))?/g)) add(m[1], m[2]);
+  // Finset.range N with N a number, a power, or a product of them (2 ^ 8 * 3 ^ 6 * 13)
+  for (const m of t.matchAll(/Finset\.range \(?(\d+(?: ?\^ ?\d+)?(?: ?\* ?\d+(?: ?\^ ?\d+)?)*)/g)) {
+    let digits = 0;
+    for (const f of m[1].split("*")) {
+      const [base, exp] = f.split("^").map((x) => x.trim());
+      digits += Number(exp ?? 1) * Math.log10(Math.max(1, Number(base)));
+    }
+    sizes.push(digits);
+  }
   if (!sizes.length) return false;
   sizes.sort((a, b) => b - a);
   // digits of the largest range, or of the two largest when the statement takes a product
@@ -264,7 +273,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -291,6 +300,12 @@ export const PROVER_STAGES: readonly ProverStage[] = [
         if (t.proof) return t;
       }
       // the n of a range with P ∣ a ^ n + c: the order of a modulo P, then one residue class of n
+      // the x below N with x ^ K ≡ 1 (mod N): the count is the product of the counts modulo N's prime powers
+      const roots = powerRootsScripts(s.theoremType);
+      if (roots.length) {
+        const t = await verifyScripts(s, roots, budgetMs, POWER_ROOTS_HEARTBEATS);
+        if (t.proof) return t;
+      }
       const residue = powerResidueScripts(s.theoremType);
       if (residue.length) {
         const t = await verifyScripts(s, residue, budgetMs, POWER_RESIDUE_HEARTBEATS);
