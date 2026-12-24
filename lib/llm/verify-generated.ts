@@ -9,6 +9,12 @@
  *     the program compares the two answers (lib/grading/mark.ts compareAnswers), and only when
  *     the forms need judgement a short model call decides whether they are equal. For a claim
  *     to prove, the solver says whether it holds. Ill-posed or unsolvable problems fail.
+ *     Logic checks around it (lib/problem-sanity.ts): before any model, the answer must be one
+ *     the question can have (a count is a whole number ≥ 0, a size is not negative), no two
+ *     options of a choice question may be the same value, and a bare equation is solved by SymPy
+ *     (every real root must be in the answer; skipped without the compute engine). The solver
+ *     also says whether another answer fits the conditions and, for a choice question, the value
+ *     it worked out before reading the options (exactly one option must be it).
  *  2. counterexample — the problem (with its answer) is written as a Lean statement and searched
  *     for counterexamples by the program (layer 1 elaborate + layer 6: decide, plausible, the
  *     numeric search for real statements). A refuted statement fails the problem; a statement
@@ -28,6 +34,7 @@ import { hugePower } from "../compute/nat-expr";
 import { bareArithmetic, verifyAnswer } from "./answer-verifier";
 import { baseSolveEffort, escalates, type SolveEffort } from "../generation-effort";
 import { looksLikeWorking } from "./answer-split";
+import { bareEquation, choiceIssue, equationIssue, plausibilityIssue, solveBareEquation, statementOptions, uniquenessIssue, type SanityIssue } from "../problem-sanity";
 
 const PROOF_RE = /求证|证明|试说明|说明理由|prove|show that/i;
 
@@ -40,13 +47,18 @@ const solveOut = z.object({
   issue: z.string().nullish(),
   answer: z.string().default(""),
   claim_holds: z.boolean().nullish(),
+  unique: z.boolean().nullish(),
+  other_answer: z.string().nullish(),
+  value: z.string().nullish(),
 });
 
 const SOLVE_SYSTEM = `You are a careful mathematician checking a newly written problem before students get it. Solve it yourself, completely and independently.
 - First decide whether it is well posed: all data needed are given, nothing contradicts, the question has a definite answer (for "find all"/"how many" questions: the complete answer). If not, well_posed = false and say why in "issue".
 - A question asking for a value: "answer" = the final answer only (number, expression, set, choice letter, the names asked for) — no construction, example, justification or restating of the question.
 - A claim to prove ("证明…", "求证…", "prove that …"): check whether the claim is TRUE — compute concrete instances, test edge cases and degenerate configurations, and look for a counterexample before you believe it. "claim_holds" = true / false, "answer" = "true" / "false", "issue" = the counterexample or the gap when false.
-Return JSON {"well_posed": bool, "issue": string|null, "answer": string, "claim_holds": bool|null}.`;
+- Uniqueness (not for a claim to prove): after solving, look for a DIFFERENT answer that also satisfies every condition (another case of the configuration, another root that the conditions do not exclude, a second option that is also correct). "unique" = false and "other_answer" = that answer only when you have checked that it really fits; otherwise "unique" = true and "other_answer" = null. A complete "find all" answer is unique.
+- Multiple choice (options A, B, C, …): work the value out BEFORE reading the options and give it in "value" (the value itself, not a letter); "answer" = the letter of the correct option. If no option is correct, well_posed = false.
+Return JSON {"well_posed": bool, "issue": string|null, "answer": string, "claim_holds": bool|null, "unique": bool|null, "other_answer": string|null, "value": string|null}.`;
 
 const sameOut = z.object({ same: z.boolean(), reason: z.string().default("") });
 
@@ -75,6 +87,8 @@ type AnswerResult = { check: GeneratedCheck; independent?: string; solvedBy?: Ge
  * problem, a high-effort solve decides.
  */
 async function answerCheck(p: GeneratedProblem): Promise<AnswerResult> {
+  const wrong = await programSanity(p);
+  if (wrong) return { check: fail(said(wrong) + lt("（程序检查）", " (checked by the program)")), solvedBy: "program" };
   if (!isProofProblem(p.statement) && bareArithmetic(p.statement)) {
     const v = verifyAnswer(p);
     if (v.verified && !v.corrected && v.computed !== undefined) {
@@ -89,6 +103,27 @@ async function answerCheck(p: GeneratedProblem): Promise<AnswerResult> {
   // a high-effort solve that did not finish leaves the first verdict standing
   if (again.check.skipped) return { ...first, solvedBy: effort };
   return { ...again, check: { ...again.check, detail: again.check.detail + lt("（高强度复核）", " (high-effort re-check)") }, solvedBy: "high", escalated: true };
+}
+
+const said = (i: SanityIssue) => lt(i.zh, i.en);
+
+/** The keyed answer of a choice question as its option's text (else the answer itself). */
+function keyedValue(answer: string, options: string[]): string {
+  const m = /^\s*[(（]?([A-H])[)）]?\s*$/i.exec(answer);
+  const o = m ? options["ABCDEFGH".indexOf(m[1].toUpperCase())] : undefined;
+  return o ?? answer;
+}
+
+/** The logic checks that need no model (lib/problem-sanity.ts): what is wrong, or undefined. */
+export async function programSanity(p: Pick<GeneratedProblem, "statement" | "answer">, roots: typeof solveBareEquation = solveBareEquation): Promise<SanityIssue | undefined> {
+  if (isProofProblem(p.statement)) return undefined;
+  const options = statementOptions(p.statement);
+  const dup = choiceIssue(options);
+  if (dup) return dup;
+  const odd = plausibilityIssue(p.statement, keyedValue(p.answer, options));
+  if (odd) return odd;
+  const eq = options.length ? undefined : bareEquation(p.statement);
+  return eq ? equationIssue(await roots(eq), p.answer) : undefined;
 }
 
 async function solveOnce(p: GeneratedProblem, effort: SolveEffort | undefined): Promise<AnswerResult> {
@@ -107,6 +142,8 @@ async function solveOnce(p: GeneratedProblem, effort: SolveEffort | undefined): 
   }
   const indep = r.answer.trim();
   if (!indep) return { check: skip(lt("独立解题没有给出答案", "the independent solve gave no answer")) };
+  const logic = choiceIssue(statementOptions(p.statement), r.value ?? undefined) ?? uniquenessIssue({ unique: r.unique, other: r.other_answer, answer: indep });
+  if (logic) return { check: fail(said(logic)), independent: indep };
   // the program compares answers, not working: text that still carries its working goes to the model
   let same = looksLikeWorking(p.answer) || looksLikeWorking(indep) ? undefined : compareAnswers(indep, p.answer);
   let how = lt("程序比对", "compared by the program");

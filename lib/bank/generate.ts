@@ -42,6 +42,7 @@ import { allStarAngles, type StarSpec } from "../figure/star";
 import { svgOverlaps } from "../figure/svg-overlap";
 import { outsideSides, rowShape, type TileRowSpec } from "../figure/tiles";
 import { orderingCheck } from "./ordering-check";
+import { bareEquation, choiceIssue, equationIssue, plausibilityIssue, solveBareEquation, uniquenessIssue, type SanityIssue } from "../problem-sanity";
 import { isOneLine, mirrorChoiceAnswer, reflectionAnswer, type ReflectionSpec } from "../figure/reflection";
 
 const MAX_COUNT = 10;
@@ -235,7 +236,9 @@ const RESOLVE_SYSTEM = `You solve math questions independently and carefully. Fo
 - "Select all" questions: every correct letter, e.g. "A, D". If more than one different set of options fits, answer "unsolvable".
 - Numeric: the number, with a unit if the question asks for one.
 - If a question is ambiguous, has no correct option or cannot be solved, answer "unsolvable".
-Return JSON only: {"answers": [{"n": number, "answer": string}]} with one entry per question number.`;
+- Multiple choice with one correct option: work the value out BEFORE reading the options and also give it in "value" (the value itself, not a letter).
+- Numeric: if a DIFFERENT answer also satisfies every condition (another case, another root the conditions do not exclude) and you have checked that it really fits, give it in "other"; otherwise leave "other" out.
+Return JSON only: {"answers": [{"n": number, "answer": string, "value"?: string, "other"?: string}]} with one entry per question number.`;
 
 const JUDGE_SYSTEM = `You review generated math questions against the profile of the question type they should belong to.
 Score each question 1–5 for fit: 5 = clearly the same type (same skill, knowledge points, grade, difficulty, answer form, stem style, figure layout); 3 = acceptable; 1 = a different kind of question, wrong difficulty or grade, or badly posed.
@@ -261,7 +264,7 @@ const generatedSchema = z.object({
     )
     .min(1),
 });
-const resolveSchema = z.object({ answers: z.array(z.object({ n: z.coerce.number(), answer: str })) });
+const resolveSchema = z.object({ answers: z.array(z.object({ n: z.coerce.number(), answer: str, value: str.nullish(), other: str.nullish() })) });
 const judgeSchema = z.object({ scores: z.array(z.object({ n: z.coerce.number(), score: z.coerce.number(), reason: z.string().optional().default("") })) });
 
 /** How the template's figures are to be handled in this generation. */
@@ -783,11 +786,44 @@ export function selectionCheck(c: Pick<Draft, "stem" | "type" | "options" | "ans
  * fails, or undefined when none applies.
  */
 export function programAnswer(c: Draft): Check | undefined {
+  const odd = sanityIssue(c);
+  if (odd) return check(false, lt(odd.zh, odd.en));
   const sel = selectionCheck(c) ?? tileRowCheck(c) ?? reflectionCheck(c) ?? orderingCheck(c);
   if (sel) return check(!sel.mismatch, sel.detail);
   const arith = arithmeticCheck(c);
   if (arith) return check(!arith.mismatch, arith.detail);
   return undefined;
+}
+
+/**
+ * Logic checks without a model (lib/problem-sanity.ts): two options with the same value, an answer
+ * the question cannot have (a count that is not a whole number, a negative size).
+ */
+export function sanityIssue(c: Pick<Draft, "stem" | "type" | "options" | "answer">): SanityIssue | undefined {
+  if (c.type === "multiple_choice") {
+    const options = c.options ?? [];
+    const dup = choiceIssue(options);
+    if (dup) return dup;
+    if (isSelectAll(c.stem)) return undefined;
+    const letter = resolveLetter(c.answer, options);
+    const keyed = letter ? options[LETTERS.indexOf(letter)] : undefined;
+    return keyed ? plausibilityIssue(c.stem, keyed) : undefined;
+  }
+  return c.type === "numeric" ? plausibilityIssue(c.stem, c.answer) : undefined;
+}
+
+/** What the independent solve said beside its answer, and what SymPy found for a bare equation. */
+export interface SolveExtras {
+  value?: string;
+  other?: string;
+  roots?: string[];
+}
+
+/** Logic checks that use the solve: the options against the solver's value, another answer that fits, the roots of a bare equation. */
+export function solvedIssue(c: Pick<Draft, "stem" | "type" | "options" | "answer">, x: SolveExtras): SanityIssue | undefined {
+  if (c.type === "multiple_choice") return isSelectAll(c.stem) ? undefined : choiceIssue(c.options ?? [], x.value);
+  if (c.type !== "numeric") return undefined;
+  return equationIssue(x.roots, c.answer) ?? uniquenessIssue({ unique: x.other ? false : undefined, other: x.other, answer: c.answer });
 }
 
 /** The answer checks the program makes without a model: a failing one, or undefined. */
@@ -810,7 +846,9 @@ export function cheapFailures(c: { format: Check; novelty: Check; answer?: Check
     .map(([k]) => k);
 }
 
-function answerCheck(c: Draft, independent: string | undefined, resolveError: string | undefined, how: { settled?: boolean; escalated?: boolean } = {}): Check {
+function answerCheck(c: Draft, independent: string | undefined, resolveError: string | undefined, how: { settled?: boolean; escalated?: boolean; extras?: SolveExtras } = {}): Check {
+  const odd = sanityIssue(c) ?? solvedIssue(c, how.extras ?? {});
+  if (odd) return check(false, lt(odd.zh, odd.en));
   const sel = selectionCheck(c) ?? tileRowCheck(c) ?? reflectionCheck(c) ?? orderingCheck(c);
   if (sel?.mismatch) return check(false, sel.detail);
   const arith = sel ?? arithmeticCheck(c);
@@ -1238,13 +1276,31 @@ async function generateRun(
         }),
       );
     const escalated = new Set<number>();
+    const extras = new Map<number, SolveExtras>();
+    const noteExtras = (a: { n: number; value?: string | null; other?: string | null }) => {
+      const { roots } = extras.get(Math.round(a.n)) ?? {};
+      extras.set(Math.round(a.n), { ...(roots ? { roots } : {}), ...(a.value ? { value: a.value.trim() } : {}), ...(a.other ? { other: a.other.trim() } : {}) });
+    };
     const resolveP = (async () => {
       const answers = new Map<number, string>();
+      // the roots of a bare equation, by SymPy (nothing without the compute engine)
+      await Promise.all(
+        open.map(async ({ d, n }) => {
+          const eq = d.type === "numeric" ? bareEquation(d.stem) : undefined;
+          const roots = eq ? await solveBareEquation(eq) : undefined;
+          if (roots) extras.set(n, { ...extras.get(n), roots });
+        }),
+      );
       if (!solvable.length) return answers;
       const groups = new Map<SolveEffort | undefined, typeof solvable>();
       for (const it of solvable) groups.set(effortOf(it.d), [...(groups.get(effortOf(it.d)) ?? []), it]);
       const results = await Promise.all([...groups].map(([effort, items]) => solveBatch(items, effort)));
-      for (const r of results) for (const a of r.answers) answers.set(Math.round(a.n), a.answer.trim());
+      for (const r of results) {
+        for (const a of r.answers) {
+          answers.set(Math.round(a.n), a.answer.trim());
+          noteExtras(a);
+        }
+      }
       // a lower-effort solve that disagrees (or finds the question unsolvable) is checked again at high
       const again = solvable.filter(({ d, n }) => escalates(effortOf(d)) && answers.has(n) && !compareAnswers(d, answers.get(n)!).same);
       if (again.length) {
@@ -1254,6 +1310,7 @@ async function generateRun(
             const n = Math.round(a.n);
             if (!again.some((x) => x.n === n)) continue;
             answers.set(n, a.answer.trim());
+            noteExtras(a);
             escalated.add(n);
           }
         } catch {
@@ -1310,7 +1367,7 @@ async function generateRun(
             : check(fitScore.score >= JUDGE_PASS, `${lt("匹配度", "fit")} ${fitScore.score}/5${fitScore.reason ? ` — ${fitScore.reason}` : ""}`);
       const checks = {
         format: cheap[i].format,
-        answer: answerCheck(d, answers.get(n), resolved.status === "rejected" ? errText(resolved.reason) : undefined, { settled: settled.has(n), escalated: escalated.has(n) }),
+        answer: answerCheck(d, answers.get(n), resolved.status === "rejected" ? errText(resolved.reason) : undefined, { settled: settled.has(n), escalated: escalated.has(n), extras: extras.get(n) }),
         novelty: novelty[i],
         fit,
         ...(figure ? { figure } : {}),
