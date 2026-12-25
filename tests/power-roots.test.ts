@@ -77,3 +77,24 @@ describe("the x below N with x ^ K ≡ 1 (mod N)", () => {
     expect(tooManyToCount(SESSION)).toBe(true);
   });
 });
+
+describe("the script goes before the automation where the automation is slow", () => {
+  it("a product of primes from 10 000 on: the order stage first, no cascade", async () => {
+    const { planStages, scriptCountsFaster } = await import("@/lib/lean/prover-stages");
+    const type = ": (Finset.filter (fun x : ℕ => x ^ (3 ^ 2 * 5) ≡ 1 [MOD 31 * 61 * 151]) (Finset.range (31 * 61 * 151))).card = 3375";
+    expect(scriptCountsFaster(type)).toBe(true);
+    const ids = planStages({ sessionId: "t", theoremName: "t", theoremType: type, useMathlib: true }).map((x) => x.stage.id);
+    expect(ids[0]).toBe("order");
+    expect(ids).not.toContain("hammer");
+    expect(ids).not.toContain("trivial");
+  });
+
+  it("a wrong value or a small modulus: the automation keeps its turn", async () => {
+    const { planStages, scriptCountsFaster } = await import("@/lib/lean/prover-stages");
+    const wrong = ": (Finset.filter (fun x : ℕ => x ^ (3 ^ 2 * 5) ≡ 1 [MOD 31 * 61 * 151]) (Finset.range (31 * 61 * 151))).card = 3374";
+    const small = ": (Finset.filter (fun n : ℕ => n ^ 10 ≡ 1 [MOD 11 ^ 2]) (Finset.range (11 ^ 2))).card = 10";
+    expect(scriptCountsFaster(wrong)).toBe(false);
+    expect(scriptCountsFaster(small)).toBe(false);
+    expect(planStages({ sessionId: "t", theoremName: "t", theoremType: small, useMathlib: true })[0].stage.id).toBe("hammer");
+  });
+});

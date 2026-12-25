@@ -61,7 +61,7 @@ import { FLIP_CYCLE_HEARTBEATS, flipCycleGeneralScripts, flipCycleScripts } from
 import { DIGIT_CARDS_HEARTBEATS, digitCardsScripts } from "./digit-cards";
 import { CONIC_HEARTBEATS, conicCountScripts } from "./conic-count";
 import { POWER_RESIDUE_HEARTBEATS, powerResidueScripts } from "./power-residue";
-import { POWER_ROOTS_HEARTBEATS, powerRootsScripts } from "./power-roots";
+import { POWER_ROOTS_HEARTBEATS, powerRootsScripts, powerRootsShape } from "./power-roots";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -217,6 +217,18 @@ export function tooManyToCount(theoremType: string): boolean {
   return (t.includes("×ˢ") ? sizes[0] + (sizes[1] ?? 0) : sizes[0]) >= 6;
 }
 
+/**
+ * A count the program has a script for, over a range the automation can still walk through but
+ * only slowly: x ^ k ≡ 1 modulo a product of prime powers from 10 000 on (lib/lean/power-roots.ts).
+ * On the Mac's regression of 2026-12-25 the cascade decided such a statement over 31 · 61 · 151
+ * numbers in 49 s before the script, which proves it in about a second, had its turn. The cascade
+ * and the single tactics leave it to the script; only when a script exists (the value is right).
+ */
+export function scriptCountsFaster(theoremType: string): boolean {
+  const shape = powerRootsShape(theoremType);
+  return !!shape && shape.modulus >= BigInt(10_000) && powerRootsScripts(theoremType).length > 0;
+}
+
 /** The table (the order of the routes everywhere they are listed; the order they run in on a statement is planStages). */
 export const PROVER_STAGES: readonly ProverStage[] = [
   {
@@ -224,7 +236,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     id: "hammer",
     phase: "cascade",
     progress: "trivial_proof",
-    fit: (s) => (s.huge || tooManyToCount(s.theoremType) || process.env.LEAN_SERVER_MODE === "spawn" ? 0 : 1),
+    fit: (s) => (s.huge || tooManyToCount(s.theoremType) || scriptCountsFaster(s.theoremType) || process.env.LEAN_SERVER_MODE === "spawn" ? 0 : 1),
     limitMs: () => env("LEAN_HAMMER_BUDGET_MS", 30_000),
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -247,7 +259,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     id: "trivial",
     phase: "tactics",
     progress: "trivial_proof",
-    fit: (s) => (s.huge || tooManyToCount(s.theoremType) ? 0 : 1),
+    fit: (s) => (s.huge || tooManyToCount(s.theoremType) || scriptCountsFaster(s.theoremType) ? 0 : 1),
     limitMs: () => env("TRIVIAL_TIME_LIMIT_MS", 300_000),
     minMs: 1_000,
     run: async (s, budgetMs) => {
