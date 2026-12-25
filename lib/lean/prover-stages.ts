@@ -62,6 +62,7 @@ import { DIGIT_CARDS_HEARTBEATS, digitCardsScripts } from "./digit-cards";
 import { CONIC_HEARTBEATS, conicCountScripts } from "./conic-count";
 import { POWER_RESIDUE_HEARTBEATS, powerResidueScripts } from "./power-residue";
 import { POWER_ROOTS_HEARTBEATS, powerRootsScripts, powerRootsShape } from "./power-roots";
+import { BOARD_HEARTBEATS, boardInvariantScripts } from "./board-invariant";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -284,7 +285,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -312,6 +313,12 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       }
       // the n of a range with P ∣ a ^ n + c: the order of a modulo P, then one residue class of n
       // the x below N with x ^ K ≡ 1 (mod N): the count is the product of the counts modulo N's prime powers
+      // numbers on a board, two replaced by one until one is left: the invariant of the move, and a last number exists
+      const board = boardInvariantScripts(s.theoremType);
+      if (board.length) {
+        const t = await verifyScripts(s, board, budgetMs, BOARD_HEARTBEATS);
+        if (t.proof) return t;
+      }
       const roots = powerRootsScripts(s.theoremType);
       if (roots.length) {
         const t = await verifyScripts(s, roots, budgetMs, POWER_ROOTS_HEARTBEATS);
@@ -566,7 +573,7 @@ export function planStages(s: StageStatement, phases?: readonly StagePhase[]): P
 
 /**
  * Does the program have a proof written for the statement as it stands — a script of the "order" or
- * "bounded" stage (the families of lib/lean: orders, self-divisors, towers, digit cards, conics, power residues, …)?
+ * "bounded" stage (the families of lib/lean: orders, self-divisors, towers, digit cards, conics, power residues, boards, …)?
  * Decided from the text alone, no Lean. The Lean attempt asks the formalizer for several candidates
  * and prefers one for which this holds: a script proves its statement in seconds, any other form goes
  * through the automation and then to the model. Only scripts count: a script is written for the
