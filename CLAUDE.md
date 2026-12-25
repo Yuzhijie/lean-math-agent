@@ -20,7 +20,7 @@ Solving, question generation and marking for students and teachers, with Lean 4 
 | Lean | Lean 4 + Mathlib v4.33.1 + Batteries + Aesop; verification via persistent `leanprover-community/repl` workers (env reuse, sorry goals, tactic mode, axiom + statement checks), `lake env lean` fallback |
 | Compute | Python SymPy HTTP microservice (9 endpoints) |
 | State | Sessions in SQLite (`.data/sessions.db`, each owned by a user; JSON files with SESSION_BACKEND=json), in-memory cache |
-| Tests | Vitest 5 (214 test files) |
+| Tests | Vitest 5 (215 test files) |
 
 ## Project Structure
 
@@ -41,6 +41,7 @@ app/
     GeometryDiagram.tsx             # [frozen: clingo] Interactive SVG geometry visualization (used nowhere)
     Header.tsx                      # [frozen: knowledge] Navigation header of the knowledge-graph page only (the product's pages have their own headers)
     KnowledgeGraph.tsx              # [frozen: knowledge] Interactive Neo4j knowledge graph SVG
+    LeanStatement.tsx               # The Lean statement in the formal-proof panel of app/page.tsx (owner 2026-12-25), shown whenever lean_proof_attempt.formal_statement exists — proved or not: laid out by lib/lean-statement-layout.ts (each hypothesis and each `let` on its own line; white space only), badge from statement_accepted (success counts as accepted), count of earlier_statements, Copy gives the stored one-line text (what lib/lean/cli.ts takes); tests/lean-statement-layout.test.ts
     LeanPane.tsx                    # Lean source viewer (full/step toggle)
     LocaleSwitcher.tsx              # Language button in the page header: follow system / 简体中文 / English
     MathText.tsx                    # LaTeX rendering via KaTeX

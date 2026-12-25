@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { BuildLog } from "./components/BuildLog";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { LeanPane } from "./components/LeanPane";
+import { LeanStatement } from "./components/LeanStatement";
 import { MathText } from "./components/MathText";
 import { MethodDetail } from "./components/MethodDetail";
 import { MethodList } from "./components/MethodList";
@@ -1343,6 +1344,13 @@ export default function Home() {
                             {busy === "lean-attempt" ? tr("形式化中…", "Formalizing…") : tr("开始形式化证明", "Start formal proof")}
                           </Button>
                         </div>
+                      )}
+                      {leanProofAttempt.formal_statement && (
+                        <LeanStatement
+                          statement={leanProofAttempt.formal_statement}
+                          accepted={leanProofAttempt.success ? true : leanProofAttempt.statement_accepted}
+                          earlier={leanProofAttempt.earlier_statements?.length}
+                        />
                       )}
                       {leanProofAttempt.attempted && leanProofAttempt.success && (
                         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
