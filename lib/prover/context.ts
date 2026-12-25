@@ -6,8 +6,7 @@
  * goal-search stages. Every part is best-effort: failures degrade to an
  * empty block.
  */
-import { formatPremises, premisesEnabled, retrievePremises, type Premise } from "../lean/premises";
-import { formatRecalledProofs, proofMemoryEnabled, recallProofs, rememberProof, type ProofMemoryEntry } from "../lean/proof-memory";
+import { formatPremises, formatRecalledProofs, premisesEnabled, proofMemoryEnabled, recallProofs, rememberProof, retrievePremises, type Premise, type ProofMemoryEntry } from "../lean";
 
 export interface ProverContext {
   /** Prompt block (may be ""). */
@@ -74,7 +73,7 @@ export async function rememberVerifiedProof(args: {
   try {
     const kept = (await rememberProof({ ...args, source: args.source ?? "solve" })) !== undefined;
     // a proof the program did not find by itself becomes a rule of the tactic search (in the background)
-    const { learnFromProof, worthLearning } = await import("../lean/auto/learned");
+    const { learnFromProof, worthLearning } = await import("../lean");
     if (kept && worthLearning(args.strategy, args.source ?? "solve")) void learnFromProof({ theoremName: args.theoremName, theoremType: args.theoremType, tactics: args.tactics, strategy: args.strategy, source: args.source ?? "solve", opens: args.opens });
     return kept;
   } catch {

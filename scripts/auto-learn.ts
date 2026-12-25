@@ -5,8 +5,7 @@
  * geometry, induction, …) and benchmark proofs (unless --include-bench) are left out.
  * `--list` prints the learned rules with their replay counts. Spends nothing.
  */
-import { allProofs } from "../lib/lean/proof-memory";
-import { learnedPath, learnFromProof, readLearned, worthLearning } from "../lib/lean/auto/learned";
+import { allProofs, learnedPath, learnFromProof, readLearned, worthLearning } from "../lib/lean";
 
 async function main() {
   const args = process.argv.slice(2);

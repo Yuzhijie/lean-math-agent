@@ -19,10 +19,9 @@
  * Everything else (no Decidable/Testable instance, ℝ variables, timeouts,
  * missing tactic) is `inconclusive`. Nothing here ever accepts a proof.
  */
-import { CancelledError } from "../jobs";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
 import { validateTheoremStatement } from "./sanitize";
-import { lt } from "../llm/output-locale";
+import { CancelledError, lt } from "./host";
 
 export type RefuteVerdict = "refuted" | "confirmed" | "no_counterexample" | "inconclusive" | "unavailable";
 

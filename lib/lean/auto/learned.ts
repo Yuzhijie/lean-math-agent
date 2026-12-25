@@ -14,8 +14,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isInaccessible, parseGoal, type GoalState, type Hyp } from "../geometry/goal";
-import { evalMode } from "../../eval-mode";
-import { PROGRAM_STRATEGIES } from "../../types";
+import { PROGRAM_STRATEGIES } from "../types";
+import { evalMode } from "../host";
 
 export interface LearnedRule {
   id: string;

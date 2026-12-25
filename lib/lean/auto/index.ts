@@ -2,11 +2,11 @@
  * Entry point of the automation search (search.ts, strategy "auto"): open the statement in REPL
  * tactic mode, search, verify the script as a whole. Runs after the single-tactic hammer.
  */
-import { CancelledError } from "../../jobs";
 import { summarizeFailure } from "../feedback";
 import type { LeanVerifyResult } from "../sandbox";
 import { openRunner, scriptSource } from "../tactic-runner";
 import { autoSearch, type AutoStats } from "./search";
+import { CancelledError } from "../host";
 
 export interface AutoProof {
   verification: LeanVerifyResult;

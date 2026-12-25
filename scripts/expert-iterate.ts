@@ -31,7 +31,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
-import { allProofs as cachedProofs, readRepairs, resetProofMemoryCache } from "../lib/lean/proof-memory";
+import { allProofs as cachedProofs, readRepairs, resetProofMemoryCache } from "../lib/lean";
 import { repairRecords, sftRecords } from "../lib/prover/dataset";
 import {
   applyEnv,

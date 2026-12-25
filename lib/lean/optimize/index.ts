@@ -5,7 +5,6 @@
  * the finite candidates), the bound by a box the kernel decides (prove.ts). Every script is
  * verified as a whole.
  */
-import { CancelledError } from "../../jobs";
 import { looksGeometric } from "../geometry";
 import { splitLets, squash, stripParens, topIndex } from "../combinatorics/lets";
 import { summarizeFailure } from "../feedback";
@@ -24,6 +23,7 @@ import { oddtownProof, oddtownShape } from "./oddtown";
 import { parityScript, parityShape } from "./parity";
 import { F_TACTICS, findMoves, invariantFault, parityBounds, processEvalCommand, processScript, processShape, readProcessData, type ProcessShape } from "./process";
 import { vennOptimize } from "./venn";
+import { CancelledError } from "../host";
 
 /** The statement itself, after its binders and lets, is a conjunction with an `∃ …` part and a `∀ …` part: a value attained and its bound. */
 function attainedAndBound(theoremType: string): boolean {

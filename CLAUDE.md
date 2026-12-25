@@ -20,7 +20,7 @@ Solving, question generation and marking for students and teachers, with Lean 4 
 | Lean | Lean 4 + Mathlib v4.33.1 + Batteries + Aesop; verification via persistent `leanprover-community/repl` workers (env reuse, sorry goals, tactic mode, axiom + statement checks), `lake env lean` fallback |
 | Compute | Python SymPy HTTP microservice (9 endpoints) |
 | State | Sessions in SQLite (`.data/sessions.db`, each owned by a user; JSON files with SESSION_BACKEND=json), in-memory cache |
-| Tests | Vitest 5 (212 test files) |
+| Tests | Vitest 5 (213 test files) |
 
 ## Project Structure
 
@@ -258,6 +258,13 @@ lib/
     answer-split.ts                 # splitAnswer: a generated problem's `answer` that is a worked solution (over 60 characters, several lines, a displayed formula) → `solution`, and its stated conclusion (the boxed part, else what follows the last 所以 / 故 / 因此 / 综上 / 答案为 when that is one short clause) → `answer`; no conclusion read → the text stays and the model compares; nothing computed
     compute-prompts.ts              # Compute pipeline prompts
   lean/
+    README.md                       # THE PROVER'S BOUNDARY (owner 2026-12-25: step 1 of making the prover a project of its own; it receives Lean statements only — formalization and model proofs stay in the app). Two rules, kept by tests/prover-boundary.test.ts: (1) nothing under lib/lean imports anything outside it but node:*; (2) the app (lib, app, components, scripts) imports it only through index.ts / host.ts / types.ts / nat-expr.ts / bm25.ts — a new name the app needs is added to index.ts. Tests may import any file. Do not add to the test's lists without the owner's word; the repository is not split yet (step 2 waits for the owner)
+    index.ts                        # The public entry: `prove` + explicit re-exports of what the app uses (no `export *`)
+    prove.ts                        # prove(statement, {budgetMs, mathlib, onStage}) → {proved, source, tactics, strategy, counterexample, tried, stages, ms}; parseStatement (`theorem|lemma|example … := by sorry`, or a bare type → name "statement"; line breaks → spaces)
+    cli.ts                          # `npx tsx lib/lean/cli.ts "theorem …" | --file F | -  [--budget-sec n] [--json] [--en]` (no npm script: package.json is the owner's); reads .env.local / .env; exit 0 all proved, 1 some not, 2 no Lean / bad input. Not yet run on real Lean (no Lean in the cloud; the Mac's VM cannot run tsx)
+    host.ts                         # The seam: CancelledError (lib/jobs.ts re-exports it) + setProverHost({signal, english, recordVerification, evalMode}) with command-line defaults; currentSignal / throwIfCancelled / lt / recordVerification / evalMode for the prover's files. lib/jobs.ts, lib/llm/output-locale.ts, lib/llm/usage-tracker.ts and lib/eval-mode.ts register themselves on load
+    types.ts                        # PROGRAM_STRATEGIES, ERROR_KINDS, BuildStatus, StepStatus, ClassifiedError, ProofStep, SorryLabel (lib/types.ts re-exports them)
+    nat-expr.ts, bm25.ts            # moved here from lib/compute and lib/search, which keep one-line re-exports
     assemble.ts                     # Assemble Lean source from steps; `maxHeartbeats`: `set_option maxHeartbeats N in` before the theorem — the kernel's work counts against the declaration's heartbeats, and a tactic-level `set_option … in` does not raise that limit
     lemma-cache.ts                  # Mathlib lemma index (20+ built-in)
     parse-log.ts                    # Lean error parser (8 error kinds); timeouts first; Lean 4 wording (backtick-quoted names, "omega could not prove", "failed to prove positivity", "made no progress", "Function expected")

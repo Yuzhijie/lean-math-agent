@@ -18,17 +18,15 @@
  * The `log` string keeps the old `<file>:<line>:<col>: <severity>: <msg>`
  * format consumed by `parse-log.ts`; everything else is structured.
  */
-import { throwIfCancelled } from "../jobs";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { BuildStatus } from "../types";
-import { recordVerification } from "../llm/usage-tracker";
-import { lt } from "../llm/output-locale";
+import type { BuildStatus } from "./types";
 import { parseLeanLog } from "./parse-log";
 import { getReplPool, ReplError, replLauncherFromEnv, type ReplCommandResponse, type ReplWorker } from "./repl";
 import { sanitizeLeanSource, splitHeader, stripCommentsAndStrings } from "./sanitize";
+import { lt, recordVerification, throwIfCancelled } from "./host";
 import {
   classifyAxioms,
   normalizeSignature,

@@ -5,7 +5,7 @@
  * (orderHint). Two stages of the prover table (lib/lean/prover-stages.ts); pure — statements
  * in, tactic scripts out.
  */
-import { hugePower } from "../compute/nat-expr";
+import { hugePower } from "./nat-expr";
 
 // ── "Smallest n with m ∣ a ^ n - 1": multiplicative orders ─────────────────
 

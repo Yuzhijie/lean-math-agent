@@ -5,8 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { allRules } from "../lib/lean/auto/rules";
-import { readRuleStats, ruleStatsMarkdown, statsPath } from "../lib/lean/auto/stats";
+import { allRules, readRuleStats, ruleStatsMarkdown, statsPath } from "../lib/lean";
 
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");

@@ -17,11 +17,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { assembleLeanSource } from "../lib/lean/assemble";
-import { allProofs, rememberProofs, type RememberArgs } from "../lib/lean/proof-memory";
-import { mainAssignmentIndex, validateTheoremStatement } from "../lib/lean/sanitize";
-import { checkLeanAvailable, verifyLeanSource } from "../lib/lean/sandbox";
-import { shutdownReplPool } from "../lib/lean/repl";
+import { allProofs, assembleLeanSource, checkLeanAvailable, mainAssignmentIndex, rememberProofs, shutdownReplPool, validateTheoremStatement, verifyLeanSource, type RememberArgs } from "../lib/lean";
 import { extractTactics } from "../lib/prover/whole-proof";
 import { fixStatement, informalOf, opensOf } from "./fetch-benchmark";
 import { runPool } from "./bench";

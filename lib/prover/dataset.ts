@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { nativeProverPrompt, nativeProverRepairPrompt } from "../llm/prompts";
-import { recallScored, type ProofMemoryEntry, type RememberArgs, type RepairPair } from "../lean/proof-memory";
+import { recallScored, type ProofMemoryEntry, type RememberArgs, type RepairPair } from "../lean";
 
 // ── Harvest ──────────────────────────────────────────────────────────
 

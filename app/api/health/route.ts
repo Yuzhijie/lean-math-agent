@@ -3,7 +3,7 @@
  * 200 when the configuration is sound and Lean is available, 503 otherwise.
  */
 import { NextResponse } from "next/server";
-import { checkLeanAvailable } from "@/lib/lean/sandbox";
+import { checkLeanAvailable } from "@/lib/lean";
 import { startupReport } from "@/lib/startup-checks";
 
 export const dynamic = "force-dynamic";

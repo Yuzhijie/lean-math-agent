@@ -14,7 +14,7 @@
  */
 import type { ProofSession, TacticOutcome } from "./proof-state";
 import { parseTryThis } from "./suggest";
-import { hugePower } from "../compute/nat-expr";
+import { hugePower } from "./nat-expr";
 
 export interface HammerOptions {
   useMathlib: boolean;

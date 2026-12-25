@@ -15,7 +15,7 @@
  * This file is the pure part: which variants, a run's rows, the verdicts, the report
  * (bench/VARIANTS.md). scripts/provers-variants.ts runs it.
  */
-import { statementVariants, VARIANT_KINDS, type StatementVariant, type VariantKind } from "../lean/statement-variants";
+import { statementVariants, VARIANT_KINDS, type StatementVariant, type VariantKind } from "../lean";
 import { normalizeTheoremType } from "../llm/autoformalize";
 import { groupOf, type RegressionCase, type RegressionFixture, type Route, type StageTime } from "./prover-regression";
 

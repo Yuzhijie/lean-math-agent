@@ -15,7 +15,7 @@
  * This file is the pure part: the fixture, a run's rows, the verdicts, the report.
  */
 import { z } from "zod";
-import { validateTheoremStatement } from "../lean/sanitize";
+import { validateTheoremStatement } from "../lean";
 import { PROGRAM_STRATEGIES, type ProgramStrategy } from "../types";
 
 /** The routes of proveWithoutModel: the stages of lib/lean/prover-stages.ts, in the table's order. */

@@ -13,11 +13,9 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { allProofs, recallScored } from "../lib/lean/proof-memory";
+import { allProofs, checkLeanAvailable, recallScored, shutdownReplPool } from "../lib/lean";
 import { memoryHitStats } from "../lib/prover/dataset";
 import { replayRecalled } from "../lib/prover/replay";
-import { checkLeanAvailable } from "../lib/lean/sandbox";
-import { shutdownReplPool } from "../lib/lean/repl";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);

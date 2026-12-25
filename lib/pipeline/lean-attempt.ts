@@ -18,18 +18,13 @@
  */
 import { autoformalize } from "../llm/autoformalize";
 import { lt } from "../llm/output-locale";
-import { orderConditions, orderHint } from "../lean/order-proof";
-import { readingForm } from "../lean/reading-form";
-import { programReads, runProverStages, triedTexts, type StageRun } from "../lean/prover-stages";
-import { checkLeanAvailable, type LeanVerifyResult } from "../lean/sandbox";
-import { scopeNotes, statementScope } from "../lean/statement-scope";
+import { checkLeanAvailable, orderConditions, orderHint, programReads, readingForm, rememberRepair, runProverStages, scopeNotes, statementScope, triedTexts, type LeanVerifyResult, type StageRun } from "../lean";
 import { CancelledError, throwIfCancelled } from "../jobs";
 import { CostCapError } from "../llm/client";
 import { costCapReached } from "../llm/usage-tracker";
 import { budgetPreset } from "../prover/budget";
 import { buildProverContext, rememberVerifiedProof } from "../prover/context";
 import { replayRecalled } from "../prover/replay";
-import { rememberRepair } from "../lean/proof-memory";
 import { proveWholeTheorem, wholeProofEnabled, type WholeProofResult } from "../prover/whole-proof";
 import { agentEnabled, proveByAgent } from "../prover/agent";
 import { proveByRepairChains } from "../prover/repair-chains";
@@ -428,7 +423,7 @@ function bigClosedExponent(t: string): string | undefined {
 }
 
 // "Smallest n with m ∣ a ^ n - 1" (multiplicative orders) and bounded minima: lib/lean/order-proof.ts
-export { bigExponents, boundedMinScripts, multiplicativeOrder, orderConditions, orderProofScripts, primePowers, type OrderCondition } from "../lean/order-proof";
+export { bigExponents, boundedMinScripts, multiplicativeOrder, orderConditions, orderProofScripts, primePowers, type OrderCondition } from "../lean";
 
 /** The candidate that got furthest, for the failure report. */
 function bestCandidate(w: WholeProofResult) {

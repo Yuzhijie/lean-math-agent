@@ -14,10 +14,7 @@
  * proof counts.
  */
 import { chatProverRole } from "../llm/config";
-import { hammer, type HammerOutcome } from "../lean/hammer";
-import { modernizeLeanSyntax } from "../lean/modernize";
-import { formatPremises, premisesEnabled, retrievePremises } from "../lean/premises";
-import type { ProofSession } from "../lean/proof-state";
+import { formatPremises, hammer, modernizeLeanSyntax, premisesEnabled, retrievePremises, type HammerOutcome, type ProofSession } from "../lean";
 import { sampleText } from "../llm/client";
 import type { ReasoningEffort } from "../llm/config";
 import { TACTIC_STEP_SYSTEM, tacticStepUserMessage } from "../llm/prompts";

@@ -19,10 +19,7 @@
  * code plus a JSON body.
  */
 import { runMultiAgentEvaluation } from "../agents/orchestrator";
-import { assembleLeanSource } from "../lean/assemble";
-import { verifyLeanSource } from "../lean/sandbox";
-import { validateTheoremStatement } from "../lean/sanitize";
-import { sorryReport } from "../lean/sorry-gate";
+import { assembleLeanSource, rememberRepair, runProverStages, sorryReport, stageOf, validateTheoremStatement, verifyLeanSource } from "../lean";
 import { autoformalize, normalizeTheoremType } from "../llm/autoformalize";
 import { enumerateMethods } from "../llm/enumerate";
 import { generateNLSolution, generateNLTheoremSolution } from "../llm/nl-solution";
@@ -32,11 +29,9 @@ import { costCapReached, scopeCostCap } from "../llm/usage-tracker";
 import { CancelledError, throwIfCancelled } from "../jobs";
 import { buildProverContext, rememberVerifiedProof } from "../prover/context";
 import { proveBySketch, sketchEnabled } from "../prover/sketch";
-import { runProverStages, stageOf } from "../lean/prover-stages";
 import { manualLeanAttempt } from "./lean-attempt";
 import { hugePower } from "../compute/nat-expr";
 import { proveWholeTheorem, wholeProofEnabled } from "../prover/whole-proof";
-import { rememberRepair } from "../lean/proof-memory";
 import { replayRecalled } from "../prover/replay";
 import { lt } from "../llm/output-locale";
 import { proofSearch } from "../search/proof-search";

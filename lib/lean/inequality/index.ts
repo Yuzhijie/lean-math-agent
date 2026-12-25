@@ -8,7 +8,6 @@
  *     variables (the squares found by scripts/squares_inequality.py).
  * A statement with x · y · z = 1 gets the first, then the second (which does not use the product).
  */
-import { CancelledError } from "../../jobs";
 import { summarizeFailure } from "../feedback";
 import type { LeanVerifyResult } from "../sandbox";
 import { openRunner, scriptSource } from "../tactic-runner";
@@ -16,6 +15,7 @@ import { introAll } from "../combinatorics/finite";
 import { parseGoal, type GoalState } from "../geometry/goal";
 import * as squares from "./squares";
 import * as symmetric from "./symmetric";
+import { CancelledError } from "../host";
 
 const ID = "[A-Za-z_][\\w'₀-₉]*";
 

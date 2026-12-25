@@ -1,10 +1,6 @@
 import type { BuildStatus, ClassifiedError, MathDomain, MethodOption, ProofStep, Session } from "../types";
 import { proveStepResponseSchema } from "../schemas";
-import { assembleLeanSource, stepCodesUpTo } from "../lean/assemble";
-import { verifyLeanSource } from "../lean/sandbox";
-import { classifyLeanErrors, formatErrorsForRepair } from "../lean/parse-log";
-import { suggestLemmasForProblem } from "../lean/lemma-cache";
-import { formatPremises, premisesEnabled, retrievePremises } from "../lean/premises";
+import { assembleLeanSource, classifyLeanErrors, formatErrorsForRepair, formatPremises, premisesEnabled, retrievePremises, stepCodesUpTo, suggestLemmasForProblem, verifyLeanSource } from "../lean";
 import { chatJson, extractJson, sampleText } from "./client";
 import { loadConfig, type ModelRole } from "./config";
 import { PROVE_STEP_SYSTEM, PROVE_STEP_MATHLIB_SYSTEM, REPAIR_STRATEGIES } from "./prompts";

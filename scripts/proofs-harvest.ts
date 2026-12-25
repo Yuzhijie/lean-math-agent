@@ -12,7 +12,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { proofMemoryPath, proofMemorySize, rememberProofs, type RememberArgs } from "../lib/lean/proof-memory";
+import { proofMemoryPath, proofMemorySize, rememberProofs, type RememberArgs } from "../lib/lean";
 import { harvestRows, type HarvestRow, type HarvestTheorem } from "../lib/prover/dataset";
 import { fixStatement } from "./fetch-benchmark";
 

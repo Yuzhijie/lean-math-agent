@@ -2,11 +2,11 @@
  * Entry point of the induction prover (see prove.ts): open the statement in REPL tactic mode, let
  * the program pick the scheme and close the cases, verify the script as a whole like any other proof.
  */
-import { CancelledError } from "../../jobs";
 import { summarizeFailure } from "../feedback";
 import type { LeanVerifyResult } from "../sandbox";
 import { openRunner, scriptSource } from "../tactic-runner";
 import { proveByInduction, type InductionScheme } from "./prove";
+import { CancelledError } from "../host";
 
 /**
  * Statements over ℕ an induction (or a residue check) may prove: sums and products up to n,

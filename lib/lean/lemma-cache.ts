@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { MathDomain } from "../types";
+/** A field of mathematics, as the caller names it ("algebra", "number_theory", …). */
+type MathDomain = string;
 
 export interface LemmaEntry {
   name: string;          // e.g., "Nat.add_comm"

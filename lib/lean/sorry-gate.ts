@@ -1,5 +1,5 @@
-import type { ClassifiedError, ProofStep, SorryLabel } from "../types";
-import { lt } from "../llm/output-locale";
+import type { ClassifiedError, ProofStep, SorryLabel } from "./types";
+import { lt } from "./host";
 
 /**
  * Generate a SorryLabel for a step that couldn't be proved.

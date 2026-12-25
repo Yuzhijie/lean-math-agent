@@ -3,13 +3,12 @@
  * the statement in REPL tactic mode and drive it step by step. A proof is verified as a whole like
  * any other; a counterexample is checked against the statement evaluated numerically.
  */
-import { lt } from "../../llm/output-locale";
-import { CancelledError } from "../../jobs";
 import { summarizeFailure } from "../feedback";
 import type { LeanVerifyResult } from "../sandbox";
 import { openRunner, scriptSource } from "../tactic-runner";
 import { proveGeometryGoals } from "./prove";
 import { numericCounterexample, type Counterexample } from "./refute";
+import { CancelledError, lt } from "../host";
 
 /** Statements in coordinates: points as ℝ × ℝ, square roots, arccos angles. Synthetic Mathlib geometry is out of scope. */
 export function looksGeometric(theoremType: string): boolean {

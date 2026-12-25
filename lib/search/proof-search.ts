@@ -21,11 +21,7 @@ import type {
   SorryLabel,
 } from "../types";
 import { proveOneStep, proveStepCandidates, type ProveStepOutput } from "../llm/prove-step";
-import { assembleLeanSource, stepCodesUpTo } from "../lean/assemble";
-import { verifyLeanSource, type LeanVerifyResult } from "../lean/sandbox";
-import { classifyLeanErrors } from "../lean/parse-log";
-import { labelSorry } from "../lean/sorry-gate";
-import { tryTrivialTactic } from "../lean/trivial-proof";
+import { assembleLeanSource, classifyLeanErrors, labelSorry, stepCodesUpTo, tryTrivialTactic, verifyLeanSource, type LeanVerifyResult } from "../lean";
 import { lt } from "../llm/output-locale";
 import { PriorityQueue } from "./priority-queue";
 

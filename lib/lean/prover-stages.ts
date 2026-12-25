@@ -40,9 +40,7 @@
  * is no time left for is recorded as skipped — what was tried and what was not is always said.
  * A stage that throws has failed with what it threw (a cancelled job still ends the run).
  */
-import { CancelledError } from "../jobs";
-import { lt } from "../llm/output-locale";
-import { PROGRAM_STRATEGIES, type ProgramStrategy } from "../types";
+import { PROGRAM_STRATEGIES, type ProgramStrategy } from "./types";
 import { assembleLeanSource } from "./assemble";
 import { autoProof } from "./auto";
 import { combinatorialFit, combinatoricsProof, writtenCount } from "./combinatorics";
@@ -68,6 +66,7 @@ import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderP
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
 import { tryTrivialProof } from "./trivial-proof";
+import { CancelledError, lt } from "./host";
 
 /** The statement a run of the stages is about. */
 export interface StageStatement {

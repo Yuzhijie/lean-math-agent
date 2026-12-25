@@ -19,7 +19,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { RunFile } from "./e2e/outcome";
-import { FIGURE_MARK, statementScope, statementType, type StatementScope } from "./lean/statement-scope";
+import { FIGURE_MARK, statementScope, statementType, type StatementScope } from "./lean";
 import type { Session } from "./types";
 
 // ── verdicts ─────────────────────────────────────────────────────────────────────────────────

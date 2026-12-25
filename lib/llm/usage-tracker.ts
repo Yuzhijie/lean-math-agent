@@ -7,6 +7,7 @@
 // `session.metrics`). Cost is estimated from the LLM_PRICES table when set.
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setProverHost } from "../lean/host";
 import type { ModelPrices, ModelRole } from "./config";
 
 export interface UsageRecord {
@@ -225,6 +226,9 @@ export function recordVerification(backend: string, durationMs: number): void {
   const scope = scopeStorage.getStore();
   if (scope) scope.verifications.push({ backend, durationMs });
 }
+
+// The prover reports each Lean check here (lib/lean/host.ts).
+setProverHost({ recordVerification });
 
 /** PROOF_COST_CAP_USD: the default cost cap of a usage scope (one solve, one benchmark theorem); unset or ≤ 0 = none. */
 export function proofCostCapUsd(): number | undefined {

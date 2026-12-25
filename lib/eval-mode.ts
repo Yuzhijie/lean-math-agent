@@ -7,6 +7,7 @@
  * also into work a solve leaves running in the background.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setProverHost } from "./lean/host";
 
 export const EVAL_HEADER = "x-eval-run";
 
@@ -21,6 +22,9 @@ export function withEvalMode<T>(fn: () => T): T {
 export function evalMode(): boolean {
   return scope.getStore() === true;
 }
+
+// The prover's proof memory and learned rules ask through their host (lib/lean/host.ts).
+setProverHost({ evalMode });
 
 /** Run `fn` in evaluation mode when the request asks for it. */
 export function withRequestEvalMode<T>(req: Request, fn: () => T): T {

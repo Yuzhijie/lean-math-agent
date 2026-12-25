@@ -1,6 +1,6 @@
 import { getSessionForRequest } from "@/lib/session-access";
 import { NextResponse } from "next/server";
-import { assembleLeanSource, stepCodesUpTo } from "@/lib/lean/assemble";
+import { assembleLeanSource, stepCodesUpTo } from "@/lib/lean";
 import { proveStepWithRepair } from "@/lib/llm/prove-step";
 import { LlmError } from "@/lib/llm/client";
 import { updateSession } from "@/lib/session-store";

@@ -1,5 +1,5 @@
-import type { ClassifiedError, ErrorKind } from "../types";
-import { lt } from "../llm/output-locale";
+import type { ClassifiedError, ErrorKind } from "./types";
+import { lt } from "./host";
 
 /**
  * Original log filtering — extracts useful error/warning lines.

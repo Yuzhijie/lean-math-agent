@@ -17,11 +17,7 @@ import type { ChatMessage } from "../llm/client";
 import { chatText, CostCapError } from "../llm/client";
 import { chatProverLimits, proverModelName } from "../llm/config";
 import { costCapReached } from "../llm/usage-tracker";
-import { assembleLeanSource } from "../lean/assemble";
-import { dropNoGoalTactics, formatVerificationFeedback, summarizeFailure } from "../lean/feedback";
-import { formatPremises, localHintsForUnknownIdentifiers, retrievePremises } from "../lean/premises";
-import type { LeanVerifyResult } from "../lean/sandbox";
-import { verifyLeanSource } from "../lean/sandbox";
+import { assembleLeanSource, dropNoGoalTactics, formatPremises, formatVerificationFeedback, localHintsForUnknownIdentifiers, retrievePremises, summarizeFailure, verifyLeanSource, type LeanVerifyResult } from "../lean";
 import { CancelledError, throwIfCancelled } from "../jobs";
 import { extractTactics } from "./whole-proof";
 

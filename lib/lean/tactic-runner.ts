@@ -3,10 +3,10 @@
  * drives itself (lib/lean/geometry, lib/lean/induction): apply a tactic, read the goals, go back
  * to an earlier state. Every attempt is bounded in time; cancellation passes through.
  */
-import { CancelledError, throwIfCancelled } from "../jobs";
 import { assembleLeanSource } from "./assemble";
 import type { ProofSession } from "./proof-state";
 import { parseGoal } from "./geometry/goal";
+import { CancelledError, throwIfCancelled } from "./host";
 
 export interface TacticRunner {
   /** Open goals (pretty-printed, with their contexts). */

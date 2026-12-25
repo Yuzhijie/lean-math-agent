@@ -15,12 +15,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 
-export class CancelledError extends Error {
-  constructor(message = "cancelled") {
-    super(message);
-    this.name = "CancelledError";
-  }
-}
+import { CancelledError, setProverHost } from "./lean/host";
+
+// The class lives with the prover (which throws it); the app takes it from here.
+export { CancelledError };
 
 /** The job ran longer than its time limit (SOLVE_TIME_LIMIT_MIN) and was stopped. */
 export class TimeLimitError extends CancelledError {
@@ -96,6 +94,9 @@ const perUser = () => envInt("JOBS_PER_USER", 2);
 export function currentSignal(): AbortSignal | undefined {
   return storage.getStore()?.signal;
 }
+
+// The prover asks its host whether the work was cancelled (lib/lean/host.ts).
+setProverHost({ signal: currentSignal });
 
 export function currentJobId(): string | undefined {
   return storage.getStore()?.jobId;

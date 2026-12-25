@@ -37,22 +37,17 @@
 import { promises as fs } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { checkLeanAvailable, verifyLeanSource } from "../lib/lean/sandbox";
+import { assembleLeanSource, checkLeanAvailable, classifyLeanErrors, hammerTheorem, proofMemorySize, recallProofs, rememberRepair, shutdownReplPool, verifyLeanSource } from "../lib/lean";
 import { fixStatement } from "./fetch-benchmark";
-import { shutdownReplPool } from "../lib/lean/repl";
 import { costCapReached, proofCostCapUsd, withUsageScope, type RunMetrics } from "../lib/llm/usage-tracker";
 import { proveWholeTheorem, type WholeProofResult } from "../lib/prover/whole-proof";
 import { proveBySketch, type SketchResult } from "../lib/prover/sketch";
 import { budgetPreset, parseBudget } from "../lib/prover/budget";
 import { buildProverContext, rememberVerifiedProof } from "../lib/prover/context";
-import { proofMemorySize, recallProofs, rememberRepair } from "../lib/lean/proof-memory";
 import { replayRecalled } from "../lib/prover/replay";
-import { hammerTheorem } from "../lib/lean/hammer";
-import { classifyLeanErrors } from "../lib/lean/parse-log";
 import { enumerateMethods } from "../lib/llm/enumerate";
 import { planSteps } from "../lib/llm/plan";
 import { proofSearch } from "../lib/search/proof-search";
-import { assembleLeanSource } from "../lib/lean/assemble";
 import type { ProofStep, Session } from "../lib/types";
 
 interface BenchTheorem {

@@ -25,13 +25,7 @@
  */
 import { chatProverRole, type ModelRole } from "../llm/config";
 import { withFreeModelsOnly } from "../llm/free-models";
-import { goalToStatement } from "../lean/goal-statement";
-import { assembleLeanSource } from "../lean/assemble";
-import { hammer } from "../lean/hammer";
-import { ProofSession, type ProofHole } from "../lean/proof-state";
-import { ReplError } from "../lean/repl";
-import { verifyLeanSource, type LeanVerifyResult } from "../lean/sandbox";
-import { splitHeader } from "../lean/sanitize";
+import { assembleLeanSource, goalToStatement, hammer, ProofSession, ReplError, splitHeader, verifyLeanSource, type LeanVerifyResult, type ProofHole } from "../lean";
 import { chatText, LlmError, sampleText } from "../llm/client";
 import { INFORMAL_PROOF_SYSTEM, SKETCH_SYSTEM, informalProofUserMessage, sketchUserMessage } from "../llm/prompts";
 import { costCapReached, expectedLatencyMs } from "../llm/usage-tracker";

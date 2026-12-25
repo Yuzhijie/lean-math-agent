@@ -14,7 +14,6 @@
  *
  * Every script is verified as a whole like any other proof.
  */
-import { CancelledError } from "../../jobs";
 import { looksGeometric } from "../geometry";
 import { parseGoal } from "../geometry/goal";
 import { summarizeFailure } from "../feedback";
@@ -29,6 +28,7 @@ import { parseLevels, rowEvalCommand, rowScript, rowShape, type RowShape } from 
 import { dualFamily, toggleEvalCommand, toggleScript, toggleShape } from "./toggle";
 import { vennScript } from "./venn";
 import { pointsEvalCommand, pointsPlan, pointsScript, readBoolRows } from "./venn-points";
+import { CancelledError } from "../host";
 
 export type CombinatoricsMethod = "orbits" | "circular" | "rows" | "toggle" | "venn" | "finite";
 

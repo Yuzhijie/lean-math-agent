@@ -16,10 +16,10 @@
  * always re-assembled into a complete source and put through
  * `verifyLeanSource` (sanitizer, axioms, statement lock).
  */
-import { recordVerification } from "../llm/usage-tracker";
 import { getReplPool, ReplError, type ReplMessage, type ReplWorker } from "./repl";
 import { BODY_PRELUDE, sandboxRoot, verifyLeanSource, type LeanVerifyResult, type VerifyLeanOpts } from "./sandbox";
 import { sanitizeLeanBody, sanitizeLeanSource, splitHeader } from "./sanitize";
+import { recordVerification } from "./host";
 
 export interface ProofHole {
   /** Session-local state handle. */

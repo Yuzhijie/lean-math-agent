@@ -18,8 +18,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import { listSessionsFromDisk } from "../lib/session-store";
-import { checkLeanAvailable } from "../lib/lean/sandbox";
-import { shutdownReplPool } from "../lib/lean/repl";
+import { checkLeanAvailable, shutdownReplPool, tooManyToCount } from "../lib/lean";
 import { recheckItems } from "../lib/pipeline/lean-recheck";
 import { freeProverModel, proveWithoutModel } from "../lib/pipeline/lean-attempt";
 import { hugePower } from "../lib/compute/nat-expr";
@@ -27,7 +26,6 @@ import { withFreeModelsOnly } from "../lib/llm/free-models";
 import { withEvalMode } from "../lib/eval-mode";
 import { parseHeldout } from "../lib/e2e/heldout";
 import { loadRepairChainsConfig, proveByRepairChains } from "../lib/prover/repair-chains";
-import { tooManyToCount } from "../lib/lean/prover-stages";
 import { localEvalItems, localEvalReport, type LocalEvalMeta, type LocalEvalRow } from "../lib/prover/local-eval";
 
 function arg(name: string): string | undefined {

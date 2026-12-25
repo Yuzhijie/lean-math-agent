@@ -1,7 +1,6 @@
 import { getSessionForRequest } from "@/lib/session-access";
 import { NextResponse } from "next/server";
-import { assembleLeanSource } from "@/lib/lean/assemble";
-import { verifyLeanSource } from "@/lib/lean/sandbox";
+import { assembleLeanSource, verifyLeanSource } from "@/lib/lean";
 import { updateSession } from "@/lib/session-store";
 import type { LeanProofAttempt } from "@/lib/types";
 import { lt } from "@/lib/llm/output-locale";

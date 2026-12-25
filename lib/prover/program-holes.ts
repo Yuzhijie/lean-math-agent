@@ -11,7 +11,7 @@
  * Each prover opens its own REPL worker: the sketch closes its session before calling this (with one
  * worker, a second lease would wait for it forever).
  */
-import { planStages, runProverStages, type StagePhase } from "../lean/prover-stages";
+import { planStages, runProverStages, type StagePhase } from "../lean";
 import type { ProgramStrategy } from "../types";
 
 export type HoleProver = Extract<ProgramStrategy, "order" | "bounded" | "geometry" | "induction" | "optimize" | "inequality" | "combinatorics" | "auto">;

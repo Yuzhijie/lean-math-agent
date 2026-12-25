@@ -2,7 +2,7 @@ import { getSessionForRequest } from "@/lib/session-access";
 import { NextResponse } from "next/server";
 import { planSteps } from "@/lib/llm/plan";
 import { normalizeTheoremType } from "@/lib/llm/autoformalize";
-import { validateTheoremStatement } from "@/lib/lean/sanitize";
+import { validateTheoremStatement } from "@/lib/lean";
 import { LlmError } from "@/lib/llm/client";
 import { resetStepsForMethod, updateSession } from "@/lib/session-store";
 import type { ProofStep } from "@/lib/types";

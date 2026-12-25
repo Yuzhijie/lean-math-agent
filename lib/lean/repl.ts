@@ -20,10 +20,10 @@
  * `cd lean-sandbox && lake build repl`.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { CancelledError, currentSignal } from "../jobs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { groupPrivateMb } from "./worker-memory";
+import { CancelledError, currentSignal } from "./host";
 
 // ── Wire types ────────────────────────────────────────────────────────
 

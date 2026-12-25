@@ -2,10 +2,7 @@ import type { MathDomain, ValidationResult } from "../types";
 import { formalizeResponseSchema, backTranslationSchema } from "../schemas";
 import { chatJson, chatText, extractJson, sampleText, LlmError } from "./client";
 import { FORMALIZER_SYSTEM, BACK_TRANSLATE_SYSTEM, EQUIVALENCE_CHECK_SYSTEM } from "./agent-prompt";
-import { verifyLeanSource } from "../lean/sandbox";
-import { normalizeSignature } from "../lean/axioms";
-import { refuteEnabled, refuteStatement } from "../lean/refute";
-import { validateTheoremStatement } from "../lean/sanitize";
+import { normalizeSignature, refuteEnabled, refuteStatement, validateTheoremStatement, verifyLeanSource } from "../lean";
 import { lt } from "./output-locale";
 import { z } from "zod";
 

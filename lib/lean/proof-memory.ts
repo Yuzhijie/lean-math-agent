@@ -18,8 +18,8 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { Bm25Index, leanTokens, weightedQuery } from "../search/bm25";
-import { evalMode } from "../eval-mode";
+import { Bm25Index, leanTokens, weightedQuery } from "./bm25";
+import { evalMode } from "./host";
 
 export interface ProofMemoryEntry {
   id: string;

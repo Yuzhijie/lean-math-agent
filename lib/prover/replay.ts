@@ -5,9 +5,7 @@
  * the old script unchanged. It costs a few Lean checks and no model calls, and every hit is verified
  * like any other proof (statement lock, axioms, no sorry).
  */
-import { assembleLeanSource } from "../lean/assemble";
-import { noteReplayHit, type ProofMemoryEntry } from "../lean/proof-memory";
-import { verifyLeanSource, type LeanVerifyResult } from "../lean/sandbox";
+import { assembleLeanSource, noteReplayHit, verifyLeanSource, type LeanVerifyResult, type ProofMemoryEntry } from "../lean";
 
 export interface ReplayResult {
   tactics: string;

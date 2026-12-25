@@ -14,6 +14,7 @@
  * enum values, Lean code and LaTeX stay as they are.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { setProverHost } from "../lean/host";
 import { isLocale, LOCALE_COOKIE, matchLocale, parseAcceptLanguage, type Locale } from "../i18n/config";
 
 export const UI_LOCALE_COOKIE = "ui_locale";
@@ -81,6 +82,9 @@ export function lt(zh: string, en: string): string {
 export function isEnglish(): boolean {
   return forced.getStore() === "en-US";
 }
+
+// The prover's messages follow the same language (lib/lean/host.ts).
+setProverHost({ english: isEnglish });
 
 /**
  * Wrap a route handler so everything it does — including work continued in

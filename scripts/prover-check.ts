@@ -13,9 +13,7 @@ import { sampleText } from "../lib/llm/client";
 import { WHOLE_PROOF_SYSTEM, nativeProverPrompt, wholeProofUserMessage } from "../lib/llm/prompts";
 import { withUsageScope } from "../lib/llm/usage-tracker";
 import { extractTactics, helperDeclarationNames } from "../lib/prover/whole-proof";
-import { assembleLeanSource } from "../lib/lean/assemble";
-import { checkLeanAvailable, verifyLeanSource } from "../lib/lean/sandbox";
-import { shutdownReplPool } from "../lib/lean/repl";
+import { assembleLeanSource, checkLeanAvailable, shutdownReplPool, verifyLeanSource } from "../lib/lean";
 
 for (const f of [".env.local", ".env"]) {
   try {

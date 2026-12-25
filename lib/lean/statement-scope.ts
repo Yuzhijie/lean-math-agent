@@ -13,8 +13,8 @@
  *
  * `scopeNotes` says so next to "Lean 已证" (lib/pipeline/lean-attempt.ts); the audit counts both.
  */
-import { lt } from "../llm/output-locale";
 import { mainAssignmentIndex } from "./sanitize";
+import { lt } from "./host";
 
 export interface StatementScope {
   /** The problem text carries a figure description (lib/bank/problem-figures.ts problemWithFigure). */

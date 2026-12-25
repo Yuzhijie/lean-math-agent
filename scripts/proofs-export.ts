@@ -18,7 +18,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { allProofs, readRepairs } from "../lib/lean/proof-memory";
+import { allProofs, readRepairs } from "../lib/lean";
 import { isTestSource, repairRecords, sftRecords } from "../lib/prover/dataset";
 import { normaliseStatement, withoutStatements } from "../lib/prover/expert-iteration";
 import { fixStatement } from "./fetch-benchmark";

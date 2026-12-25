@@ -14,15 +14,7 @@
  * re-assembled from the validated `theoremName`/`theoremType` and checked
  * with the statement lock, so a "proof" of a different theorem cannot pass.
  */
-import { assembleLeanSource } from "../lean/assemble";
-import { compilingPrefix, dropNoGoalTactics, formatVerificationFeedback, summarizeFailure, dedent } from "../lean/feedback";
-import { loogleHintsForUnknownIdentifiers, unknownIdentifiers } from "../lean/loogle";
-import { modernizeLeanSyntax } from "../lean/modernize";
-import { localHintsForUnknownIdentifiers } from "../lean/premises";
-import { repairUnknownNames } from "../lean/name-repair";
-import { verifyLeanSource, type LeanVerifyResult } from "../lean/sandbox";
-import { mainAssignmentIndex, sanitizeLeanBody } from "../lean/sanitize";
-import { formatSuggestions, librarySearchSuggestions } from "../lean/suggest";
+import { assembleLeanSource, compilingPrefix, dedent, dropNoGoalTactics, formatSuggestions, formatVerificationFeedback, librarySearchSuggestions, localHintsForUnknownIdentifiers, loogleHintsForUnknownIdentifiers, mainAssignmentIndex, modernizeLeanSyntax, repairUnknownNames, sanitizeLeanBody, summarizeFailure, unknownIdentifiers, verifyLeanSource, type LeanVerifyResult } from "../lean";
 import { CostCapError, LlmError, sampleText, type ChatMessage } from "../llm/client";
 import { WHOLE_PROOF_SYSTEM, nativeProverPrompt, nativeProverRepairPrompt, wholeProofRepairMessage, wholeProofUserMessage } from "../llm/prompts";
 import { chatProverLimits, nativeProverSettings, proverModelName, proverPromptStyle } from "../llm/config";

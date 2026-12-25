@@ -25,10 +25,7 @@
  */
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { assembleLeanSource } from "../lean/assemble";
-import { formatVerificationFeedback, summarizeFailure } from "../lean/feedback";
-import { verifyLeanSource, type LeanVerifyResult } from "../lean/sandbox";
-import { recallScored } from "../lean/proof-memory";
+import { assembleLeanSource, formatVerificationFeedback, recallScored, summarizeFailure, verifyLeanSource, type LeanVerifyResult } from "../lean";
 import { CostCapError, sampleText } from "../llm/client";
 import { proverModelName } from "../llm/config";
 import { nativeProverCode } from "../llm/prompts";

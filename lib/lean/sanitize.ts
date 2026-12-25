@@ -1,4 +1,4 @@
-import { lt } from "../llm/output-locale";
+import { lt } from "./host";
 
 // ── Lean source sanitizer ─────────────────────────────────────────────
 //

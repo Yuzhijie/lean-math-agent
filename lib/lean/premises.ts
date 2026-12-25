@@ -17,7 +17,7 @@
  */
 import { RENAMED_LEMMAS, renamedTo } from "./renamed";
 import { promises as fs } from "node:fs";
-import { Bm25Index, leanTokens, weightedQuery } from "../search/bm25";
+import { Bm25Index, leanTokens, weightedQuery } from "./bm25";
 import { PREMISE_SEED } from "./premise-seed";
 
 export interface Premise {
