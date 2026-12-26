@@ -4,6 +4,7 @@
  * lib/llm/autoformalize.ts). The stages are lib/lean/prover-stages.ts.
  */
 import { randomUUID } from "node:crypto";
+import { formalizer, type FormalizeInput, type Formalized } from "./host";
 import { hugePower } from "./nat-expr";
 import { runProverStages, triedTexts, type StageRun, type StagesOptions } from "./prover-stages";
 import type { ProgramStrategy } from "./types";
@@ -78,4 +79,38 @@ export async function prove(statement: string | ParsedStatement, opts: ProveOpti
     stages: r.runs,
     ms: Date.now() - started,
   };
+}
+
+export interface ProblemResult {
+  /** What the formalizer returned; undefined when none is plugged in. */
+  formalized?: Formalized;
+  /** The statement as one line of Lean (`theorem NAME TYPE := by sorry`), when there is one. */
+  statement?: string;
+  /** The prover's result; absent when there is no statement, when its checks did not pass (and `force` is off) or with `statementOnly`. */
+  result?: ProveResult;
+}
+
+export interface ProblemOptions extends ProveOptions {
+  /** Stop at the statement. */
+  statementOnly?: boolean;
+  /** Prove the statement even when the formalizer's checks did not all pass (the proof is then of that statement, not of the problem). */
+  force?: boolean;
+  /** For tests. */
+  proveWith?: typeof prove;
+}
+
+/**
+ * A problem in words: the plugged-in formalizer writes the statement, the prover proves it. The
+ * formalizer calls a model (it costs money); the prover does not. Without a formalizer the result
+ * has neither statement nor proof.
+ */
+export async function proveProblem(input: FormalizeInput, opts: ProblemOptions = {}): Promise<ProblemResult> {
+  const formalize = formalizer();
+  if (!formalize) return {};
+  const formalized = await formalize(input);
+  if (!formalized.ok) return { formalized };
+  const statement = `theorem ${formalized.name} ${formalized.type} := by sorry`;
+  if (opts.statementOnly || (!formalized.accepted && !opts.force)) return { formalized, statement };
+  const result = await (opts.proveWith ?? prove)({ name: formalized.name, type: formalized.type }, opts);
+  return { formalized, statement, result };
 }

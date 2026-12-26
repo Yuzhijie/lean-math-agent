@@ -15,9 +15,12 @@ or what was tried — out. It is kept apart from the app so that it can become a
 
 `tests/prover-boundary.test.ts` fails when either rule is broken. Tests may import any file.
 
-Writing a problem as a Lean statement (natural language → Lean) is **not** the prover's work: it
-needs a model and stays in the app (`lib/llm/autoformalize.ts`). So do the model-written proofs
-(`lib/prover`). The prover receives Lean statements only.
+Writing a problem as a Lean statement (natural language → Lean) needs a model, and the prover has
+none: it is done by a **formalizer plugged in** through `host.ts` (`formalize`). In this app the plug
+is `lib/lean-formalizer.ts` (the app's `lib/llm/autoformalize.ts` with all its checks); when the
+prover moves out, that file and what it imports are an optional companion, not part of the prover.
+Without a plug the prover takes Lean statements only. Model-written proofs (`lib/prover`) stay in
+the app.
 
 ## Use
 
@@ -34,9 +37,22 @@ npx tsx lib/lean/cli.ts --file statements.txt --budget-sec 120 --json
 
 Exit code 0: every statement proved; 1: some not; 2: Lean is not available or the input is unusable.
 
+A problem in words (the formalizer calls the configured model — **a paid call**; proving calls none):
+
+```
+npx tsx lib/lean/cli.ts --problem "证明：对任意自然数 n，n + 0 = n。"
+npx tsx lib/lean/cli.ts --problem "…求最后剩下的数。" --answer 6874655287
+npx tsx lib/lean/cli.ts --problem "…" --statement-only      # the Lean statement and its checks, no proof
+```
+
+`--answer` gives the answer of a problem that asks for one (nothing here solves the problem);
+`--force` proves a statement whose checks did not all pass; `--formalizer PATH` (or
+`PROVER_FORMALIZER`) names another plug — a module that calls `setProverHost({ formalize })`.
+In code: `proveProblem({ problem, answer }, { statementOnly, force, budgetMs })`.
+
 ## The host
 
-`host.ts` holds the four things the prover needs from its surroundings, each with a default that is
+`host.ts` holds the five things the prover needs from its surroundings, each with a default that is
 right for a command-line run:
 
 | asks | default | in the app, provided by |
@@ -45,6 +61,7 @@ right for a command-line run:
 | `english()` — language of messages for people | Chinese | `lib/llm/output-locale.ts` |
 | `recordVerification()` — time of each Lean check | dropped | `lib/llm/usage-tracker.ts` |
 | `evalMode()` — an evaluation run must not write the proof memory | false | `lib/eval-mode.ts` |
+| `formalize()` — a problem in words → a Lean statement | none (statements only) | `lib/lean-formalizer.ts`, loaded by the command line for `--problem` |
 
 Each of those app modules registers itself with `setProverHost` when it loads.
 

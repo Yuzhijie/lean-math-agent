@@ -8,8 +8,8 @@
  * on the command line). The rest are the parts the app's own pipelines build on — the sandbox,
  * the stage table, the statement checks, the proof memory.
  */
-export { parseStatement, prove, type ParsedStatement, type ProveOptions, type ProveResult } from "./prove";
-export { CancelledError, setProverHost, type ProverHost } from "./host";
+export { parseStatement, prove, proveProblem, type ParsedStatement, type ProblemOptions, type ProblemResult, type ProveOptions, type ProveResult } from "./prove";
+export { CancelledError, setProverHost, type FormalizeCheck, type FormalizeInput, type Formalized, type ProverHost } from "./host";
 export { assembleLeanSource, stepCodesUpTo } from "./assemble";
 export { learnFromProof, learnedPath, readLearned, worthLearning } from "./auto/learned";
 export { allRules } from "./auto/rules";
