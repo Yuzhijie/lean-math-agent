@@ -196,6 +196,25 @@ describe("HTTP retry with backoff", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("a failure's log says who called, how long a request was allowed and what the earlier attempts died of", async () => {
+    const fetchMock = vi.mocked(fetch);
+    process.env.LLM_MAX_HTTP_RETRIES = "2";
+    process.env.LLM_BASE_RETRY_DELAY_MS = "10";
+    process.env.LLM_LOG_LEVEL = "error";
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    fetchMock.mockResolvedValueOnce(errorResponse(502, "bad gateway")).mockRejectedValueOnce(timeout);
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((line: unknown) => void logged.push(String(line)));
+    try {
+      await expect(chatText({ messages: TEST_MESSAGES, role: "prover", timeoutMs: 12_345 })).rejects.toThrow(/timeout/);
+    } finally {
+      spy.mockRestore();
+    }
+    const entry = logged.map((l) => JSON.parse(l) as Record<string, unknown>).find((e) => e.level === "error");
+    expect(entry).toMatchObject({ role: "prover", timeoutMs: 12_345, httpRetries: 1, error: "The operation was aborted due to timeout" });
+    expect((entry!.earlierErrors as string[])[0]).toContain("LLM HTTP 502");
+  });
+
   it("retries on 502, 503, 529", async () => {
     const fetchMock = vi.mocked(fetch);
     process.env.LLM_MAX_HTTP_RETRIES = "3";

@@ -478,9 +478,12 @@ async function rawChatMessages(
     // OpenRouter answers 402 "can only afford N" when the balance does not cover max_tokens (with
     // none given it reserves the model's whole output limit): one retry asks for what is affordable.
     let tokenCap: number | undefined;
+    // what each failed attempt said, for the log: "timeout after 1 retry" alone does not say what the first attempt died of
+    const earlierErrors: string[] = [];
 
     for (let attempt = 0; attempt <= config.maxHttpRetries; attempt++) {
       if (attempt > 0) {
+        if (lastError) earlierErrors.push(lastError.slice(0, 200));
         // Wait before retry
         const delay =
           parseRetryAfter(retryAfterHeader) ||
@@ -650,6 +653,9 @@ async function rawChatMessages(
         fallbackUsed: isFallback,
         httpRetries: retriesUsed,
         error: limit ? `${lastError} (${options.timeoutIsLimit})` : lastError,
+        role,
+        timeoutMs: requestTimeout,
+        ...(earlierErrors.length ? { earlierErrors } : {}),
       });
     }
   }

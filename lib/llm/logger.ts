@@ -30,6 +30,12 @@ export interface LlmLogEntry {
   httpRetries: number;
   /** Error message (only for error-level entries) */
   error?: string;
+  /** Which kind of work made the call (general, prover, …): says where a failure came from. */
+  role?: string;
+  /** The time one request was allowed, ms (on failures: tells a time limit from a stalled connection). */
+  timeoutMs?: number;
+  /** The errors of the attempts before the last, oldest first (on failures). */
+  earlierErrors?: string[];
 }
 
 // ── Level ordering ────────────────────────────────────────────────────
