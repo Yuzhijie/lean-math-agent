@@ -99,6 +99,9 @@ function statementKey(theoremType: string): string {
   return theoremType.replace(/\s+/g, " ").trim();
 }
 
+/** Proofs longer than this are not remembered. */
+export const PROOF_MEMORY_MAX_CHARS = 50_000;
+
 export interface RememberArgs {
   theoremName: string;
   theoremType: string;
@@ -155,6 +158,9 @@ function trim(entries: ProofMemoryEntry[]): void {
 function upsert(entries: ProofMemoryEntry[], args: RememberArgs): ProofMemoryEntry | undefined {
   const tactics = args.tactics.trim();
   if (!tactics || /\b(sorry|admit)\b/.test(tactics)) return undefined;
+  // a proof this long is data for one statement (tables, lists of representatives), nothing to replay on another:
+  // the twelve-bead colour-orbit proof is 700 000 characters, and the memory is read on every solve
+  if (tactics.length > PROOF_MEMORY_MAX_CHARS) return undefined;
   const key = statementKey(args.theoremType);
   const now = new Date().toISOString();
   const existingIdx = entries.findIndex((e) => statementKey(e.theorem_type) === key);

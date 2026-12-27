@@ -166,7 +166,8 @@ export async function combinatoricsProof(args: {
   const reasons: string[] = [];
   const verify = async (tactics: string, method: CombinatoricsMethod, timeoutMs?: number) => {
     const source = scriptSource({ theoremName, theoremType, tactics, useMathlib, heartbeats: Number(process.env.COMBINATORICS_MAX_HEARTBEATS ?? 4_000_000) });
-    const verification = await session.verify(sessionId, source, { theoremName, expectedSignature, ...(timeoutMs ? { timeoutMs } : {}) });
+    // the large colour-orbit proof carries its tables: 700 000 characters at 3 ^ 12, past the usual source limit
+    const verification = await session.verify(sessionId, source, { theoremName, expectedSignature, ...(timeoutMs ? { timeoutMs, maxSourceLength: 2_000_000 } : {}) });
     if (!verification.ok && process.env.COMBINATORICS_DEBUG) console.error(`[combinatorics] ${method} did not verify:\n${source}\n${verification.log}`);
     if (verification.ok) return { verification, source, tactics, method };
     reasons.push(`${method}: the written proof did not verify (${summarizeFailure(verification, 120)})`);

@@ -53,6 +53,7 @@ export const FORBIDDEN_TOKENS = [
 /** Attributes with the same effect as the forbidden commands. */
 const FORBIDDEN_ATTRIBUTES = ["extern", "implemented_by", "init", "export"] as const;
 
+/** The longest source Lean is given, unless the caller — a program-written proof with tables — asks for more. */
 const MAX_SOURCE_LENGTH = 200_000;
 
 const TOKEN_RE = new RegExp(
@@ -176,13 +177,13 @@ export function splitHeader(source: string): { header: string; imports: string[]
  * Check a full Lean source file (header + body). `import` is only allowed
  * in the header, which the application itself generates.
  */
-export function sanitizeLeanSource(source: string): SanitizeResult {
-  if (source.length > MAX_SOURCE_LENGTH) {
+export function sanitizeLeanSource(source: string, maxLength: number = MAX_SOURCE_LENGTH): SanitizeResult {
+  if (source.length > maxLength) {
     return {
       ok: false,
       reason: lt(
-        `Lean 源码超过 ${MAX_SOURCE_LENGTH} 字符上限`,
-        `Lean source exceeds the ${MAX_SOURCE_LENGTH}-character limit`,
+        `Lean 源码超过 ${maxLength} 字符上限`,
+        `Lean source exceeds the ${maxLength}-character limit`,
       ),
       matches: [],
     };

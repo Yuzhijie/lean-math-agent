@@ -121,3 +121,23 @@ describe("the formalizer's preference", () => {
     expect(programReads(": ((Finset.univ.filter (fun c : Fin 12 → Fin 3 => ∀ col : Fin 3, (Finset.univ.filter (fun i : Fin 12 => c i = col)).card = 4)).image (fun c : Fin 12 → Fin 3 => Finset.univ.filter (fun d : Fin 12 → Fin 3 => (∀ col : Fin 3, (Finset.univ.filter (fun i : Fin 12 => d i = col)).card = 4) ∧ ∃ j : Fin 12, d = (fun i => c (i + j)) ∨ d = (fun i => c (j - i))))).card = 1493")).toBe(false);
   });
 });
+
+describe("a proof that carries its tables", () => {
+  it("is longer than the usual source limit at twelve beads, and the caller may ask for more", async () => {
+    const { sanitizeLeanSource } = await import("@/lib/lean/sanitize");
+    const script = colorOrbitCountScript(colorOrbitShape(beads(12, 3, 1493))!, reps(12, 3, true))!;
+    expect(script.length).toBeGreaterThan(200_000);
+    expect(script.length).toBeLessThan(2_000_000);
+    const source = `import Mathlib\n\ntheorem t ${beads(12, 3, 1493)} := by\n${script
+      .split("\n")
+      .map((l) => `  ${l}`)
+      .join("\n")}\n`;
+    expect(sanitizeLeanSource(source).ok).toBe(false);
+    expect(sanitizeLeanSource(source, 2_000_000).ok).toBe(true);
+  });
+
+  it("is not kept in the proof memory", async () => {
+    const { PROOF_MEMORY_MAX_CHARS } = await import("@/lib/lean/proof-memory");
+    expect(PROOF_MEMORY_MAX_CHARS).toBeLessThan(200_000);
+  });
+});

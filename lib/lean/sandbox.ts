@@ -127,6 +127,8 @@ export type VerifyLeanOpts = {
   worker?: ReplWorker;
   /** Per-call timeout (default: LEAN_REPL_TIMEOUT_MS / LEAN_BUILD_TIMEOUT_MS). */
   timeoutMs?: number;
+  /** A longer source than the usual limit (lib/lean/sanitize.ts): for a proof the program wrote with its data in it. */
+  maxSourceLength?: number;
 };
 
 // ── Verification result cache ─────────────────────────────────────────
@@ -277,7 +279,7 @@ async function verifyLeanSourceUncounted(
   });
 
   // 1. Sanitize — never let code-executing commands reach Lean.
-  const san = sanitizeLeanSource(source);
+  const san = sanitizeLeanSource(source, opts.maxSourceLength);
   if (!san.ok) {
     return base({ log: san.reason, rejected: san.reason });
   }
