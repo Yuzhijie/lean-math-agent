@@ -19,10 +19,7 @@
  * so that `omega` proves `decode (code c) = c` digit by digit) — and the kernel goes through the
  * numbers below K ^ N, never through the functions (Lean's `Fintype` of a function type is far past
  * what the kernel reduces). The images of all representatives are one number `B` (bit x for the
- * code x of an image), as in orbit.ts. Valid may be any decidable condition. K ^ N ≤ 600 000:
- * the first limit, 20 000, turned away 12 beads in three colours, four of each (2026-12-27: 3 ^ 12 =
- * 531 441 colourings, 34 650 valid, 1493 orbits), which Lean lists in 4 s and whose proof the
- * kernel checks in about 10 s — the kernel walks the numbers once, and that is cheap.
+ * code x of an image), as in orbit.ts. Valid may be any decidable condition. K ^ N ≤ 20 000.
  * Not read: a rotation written `c (i - k)`, colourings of anything but `Fin N`, Finsets (orbit.ts).
  */
 import { splitLets, squash, type LetDef } from "./lets";
@@ -41,7 +38,7 @@ export interface ColorOrbitShape {
 }
 
 const ID = "[A-Za-z_][\\w'₀-₉]*";
-export const COLOR_ORBIT_MAX = 600_000;
+export const COLOR_ORBIT_MAX = 20_000;
 
 export function colorOrbitShape(theoremType: string): ColorOrbitShape | undefined {
   const sp = splitLets(theoremType);
