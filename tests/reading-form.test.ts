@@ -146,7 +146,7 @@ describe("the reading form", () => {
     expect(flips).toBeGreaterThan(40);
     expect(primes).toBeGreaterThan(150);
     // the list itself is nearly all written that way already: the reading form changes little that works today
-    expect(fixture.cases.filter((c) => readingForm(normalizeTheoremType(c.type)).changed).map((c) => c.id)).toEqual(["s-hammer-04", "s-hammer-07", "s-hammer-24", "ind-t17", "ind-t19", "comb-points-five-odd", "comb-points-five-odd-wrong", "auto-cards-juan", "auto-cards-juan-wrong", "comb-rows-7-ge", "ineq-sym-session", "ineq-sq-forall", "order-wolstenholme-dvd3"]);
+    expect(fixture.cases.filter((c) => readingForm(normalizeTheoremType(c.type)).changed).map((c) => c.id)).toEqual(["s-hammer-04", "s-hammer-07", "s-hammer-24", "ind-t17", "ind-t19", "comb-points-five-odd", "comb-points-five-odd-wrong", "auto-cards-juan", "auto-cards-juan-wrong", "comb-rows-7-ge", "ineq-sym-session", "ineq-sq-forall", "order-wolstenholme-dvd3", "s-inequality-ordered-constant"]);
   });
 });
 

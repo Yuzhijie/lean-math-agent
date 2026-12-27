@@ -45,6 +45,7 @@ import { assembleLeanSource } from "./assemble";
 import { autoProof } from "./auto";
 import { combinatorialFit, combinatoricsProof, writtenCount } from "./combinatorics";
 import { inequalityFit, inequalityProof } from "./inequality";
+import { ORDERED_HEARTBEATS, orderedInequalityScripts } from "./inequality/ordered";
 import { geometryProof, looksGeometric } from "./geometry";
 import { hammerTheorem } from "./hammer";
 import { rejectedTactics } from "./rejected-tactics";
@@ -453,10 +454,21 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "prover",
     beforeSingleTactics: true,
     progress: "inequality",
-    fit: (s) => (s.huge ? 0 : inequalityFit(s.theoremType)),
+    fit: (s) => (s.huge ? 0 : orderedInequalityScripts(s.theoremType).length ? 2 : inequalityFit(s.theoremType)),
     limitMs: () => env("INEQUALITY_TIME_LIMIT_MS", 240_000),
     minMs: 10_000,
-    run: (s, budgetMs) => proverResult(inequalityProof(proverArgs(s, budgetMs))),
+    run: async (s, budgetMs) => {
+      // the variables ordered, each order an expansion with nonnegative coefficients — also the best constant of such an inequality
+      const ordered = orderedInequalityScripts(s.theoremType);
+      if (ordered.length) {
+        const started = Date.now();
+        const t = await verifyScripts(s, ordered, budgetMs, ORDERED_HEARTBEATS);
+        if (t.proof) return t;
+        budgetMs -= Date.now() - started;
+        if (inequalityFit(s.theoremType) === 0 || budgetMs < 10_000) return t;
+      }
+      return proverResult(inequalityProof(proverArgs(s, budgetMs)));
+    },
     texts: () => ({
       tried: (r) => lt(`程序写的不等式证明（${r}）`, `an inequality proof the program wrote (${r})`),
       trying: lt(
