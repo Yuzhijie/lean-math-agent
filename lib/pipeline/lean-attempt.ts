@@ -18,7 +18,7 @@
  */
 import { autoformalize } from "../llm/autoformalize";
 import { lt } from "../llm/output-locale";
-import { checkLeanAvailable, orderConditions, orderHint, programReads, readingForm, rememberRepair, runProverStages, scopeNotes, statementScope, triedTexts, type LeanVerifyResult, type StageRun } from "../lean";
+import { checkLeanAvailable, orderConditions, orderHint, programReads, readingForm, rememberRepair, runProverStages, scopeNotes, statementScope, triedTexts, type LeanVerifyResult, type StageRun, longWrittenProofMs } from "../lean";
 import { CancelledError, throwIfCancelled } from "../jobs";
 import { CostCapError } from "../llm/client";
 import { costCapReached } from "../llm/usage-tracker";
@@ -575,7 +575,9 @@ async function provePooled(
     try {
       const again = await autoformalize({ problemText, reuse: parsed });
       if (!again.accepted) continue;
-      const auto = await proveWithoutModel({ sessionId, theoremName: again.theorem_name, theoremType: again.theorem_type, expectedSignature: again.formal_signature, useMathlib: true, huge: !!hugePower(st), budgetMs });
+      // a statement whose written proof is long by nature gets the time it needs, not the pool's two minutes
+      const need = Math.max(budgetMs, longWrittenProofMs(again.theorem_type) ?? 0);
+      const auto = await proveWithoutModel({ sessionId, theoremName: again.theorem_name, theoremType: again.theorem_type, expectedSignature: again.formal_signature, useMathlib: true, huge: !!hugePower(st), budgetMs: need });
       if (auto.proof) return { statement: again.formal_statement ?? st, theoremName: again.theorem_name, theoremType: again.theorem_type, proof: auto.proof, signature: again.formal_signature };
     } catch (e) {
       if (e instanceof CancelledError) throw e;

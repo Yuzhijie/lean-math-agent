@@ -96,3 +96,28 @@ describe("colour orbits with every colour used equally often", () => {
     expect(colorOrbitCountScript(colorOrbitShape(beads(6, 3, 11).replaceAll("Orbit", "hcov"))!, reps(6, 3, true))).toBeUndefined();
   });
 });
+
+describe("time for the long proof", () => {
+  it("the stage's limit rises, the cascade stays away, and the budget asks for as much", async () => {
+    const { longWrittenProofMs, planStages } = await import("@/lib/lean/prover-stages");
+    const big = beads(12, 3, 1493);
+    expect(longWrittenProofMs(big)).toBe(420_000);
+    expect(longWrittenProofMs(beads(6, 3, 11))).toBeUndefined();
+    const plan = planStages({ sessionId: "t", theoremName: "t", theoremType: big, useMathlib: true });
+    expect(plan[0].stage.id).toBe("combinatorics");
+    expect(plan.map((x) => x.stage.id)).not.toContain("hammer");
+    expect(plan[0].stage.limitMs({ sessionId: "t", theoremName: "t", theoremType: big, useMathlib: true })).toBe(420_000);
+    expect(plan[0].stage.limitMs()).toBe(180_000);
+    const small = planStages({ sessionId: "t", theoremName: "t", theoremType: beads(6, 3, 11), useMathlib: true });
+    expect(small.map((x) => x.stage.id)).toContain("hammer");
+  });
+});
+
+describe("the formalizer's preference", () => {
+  it("a colour-orbit statement counts as one the program reads; the image-of-filters form does not", async () => {
+    const { programReads } = await import("@/lib/lean/prover-stages");
+    expect(programReads(beads(12, 3, 1493))).toBe(true);
+    expect(programReads(beads(6, 3, 11))).toBe(true);
+    expect(programReads(": ((Finset.univ.filter (fun c : Fin 12 → Fin 3 => ∀ col : Fin 3, (Finset.univ.filter (fun i : Fin 12 => c i = col)).card = 4)).image (fun c : Fin 12 → Fin 3 => Finset.univ.filter (fun d : Fin 12 → Fin 3 => (∀ col : Fin 3, (Finset.univ.filter (fun i : Fin 12 => d i = col)).card = 4) ∧ ∃ j : Fin 12, d = (fun i => c (i + j)) ∨ d = (fun i => c (j - i))))).card = 1493")).toBe(false);
+  });
+});

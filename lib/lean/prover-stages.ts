@@ -46,6 +46,7 @@ import { autoProof } from "./auto";
 import { combinatorialFit, combinatoricsProof, writtenCount } from "./combinatorics";
 import { inequalityFit, inequalityProof } from "./inequality";
 import { ORDERED_HEARTBEATS, orderedInequalityScripts } from "./inequality/ordered";
+import { COLOR_ORBIT_MAX, colorOrbitShape } from "./combinatorics/orbit-color";
 import { geometryProof, looksGeometric } from "./geometry";
 import { hammerTheorem } from "./hammer";
 import { rejectedTactics } from "./rejected-tactics";
@@ -144,8 +145,8 @@ export interface ProverStage {
    * how several of the other counts are proved.
    */
   beforeSingleTactics?: boolean | ((s: StageStatement) => boolean);
-  /** The most one attempt may take, ms (the search stops starting work then; a final check may still run). */
-  limitMs: () => number;
+  /** The most one attempt may take, ms (the search stops starting work then; a final check may still run); may depend on the statement. */
+  limitMs: (s?: StageStatement) => number;
   /** Not started with less time than this left. */
   minMs: number;
   run: (s: StageStatement, budgetMs: number) => Promise<StageResult>;
@@ -227,7 +228,22 @@ export function tooManyToCount(theoremType: string): boolean {
  * numbers in 49 s before the script, which proves it in about a second, had its turn. The cascade
  * and the single tactics leave it to the script; only when a script exists (the value is right).
  */
+/**
+ * A statement whose written proof is long by nature, and how long it may take: colourings up to
+ * rotation past the size of the first proof (orbit-color-counts.ts — twelve beads in three colours:
+ * about a minute and a quarter of Lean after four seconds of listing; 2026-12-27, the stored
+ * statement was re-proved under the two minutes every stored statement gets, with the cascade
+ * first, and was cut off). Whoever sets a budget for all stages gives at least this much
+ * (lib/pipeline/lean-attempt.ts provePooled); the combinatorics stage's own limit rises to it; the
+ * cascade and the single tactics, which cannot walk such a statement, stay away.
+ */
+export function longWrittenProofMs(theoremType: string): number | undefined {
+  const colors = colorOrbitShape(theoremType);
+  return colors && colors.k ** colors.n > COLOR_ORBIT_MAX ? env("COMBINATORICS_LARGE_TIME_LIMIT_MS", 420_000) : undefined;
+}
+
 export function scriptCountsFaster(theoremType: string): boolean {
+  if (longWrittenProofMs(theoremType)) return true;
   // the subsets of a set of hundreds of elements cannot be walked through at all
   if (subsetResidueScripts(theoremType).length > 0) return true;
   const shape = powerRootsShape(theoremType);
@@ -488,7 +504,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     beforeSingleTactics: (s) => writtenCount(s.theoremType),
     progress: "combinatorics",
     fit: (s) => (s.huge || tooManyToCount(s.theoremType) ? 0 : combinatorialFit(s.theoremType)),
-    limitMs: () => env("COMBINATORICS_TIME_LIMIT_MS", 180_000),
+    limitMs: (s) => Math.max(env("COMBINATORICS_TIME_LIMIT_MS", 180_000), (s && longWrittenProofMs(s.theoremType)) || 0),
     minMs: 5_000,
     run: (s, budgetMs) => proverResult(combinatoricsProof(proverArgs(s, budgetMs))),
     texts: () => ({
@@ -605,7 +621,8 @@ export function planStages(s: StageStatement, phases?: readonly StagePhase[]): P
  */
 export function programReads(theoremType: string): boolean {
   const s: StageStatement = { sessionId: "", theoremName: "t", theoremType, useMathlib: true };
-  return planStages(s, ["script"]).some((x) => x.fit === 2);
+  // a script family, or one of the counts the combinatorics prover writes a proof for (orbits, rows, seatings …)
+  return planStages(s, ["script"]).some((x) => x.fit === 2) || (!tooManyToCount(theoremType) && writtenCount(theoremType));
 }
 
 /** The time all stages of one statement have together, ms (PROVER_STAGES_BUDGET_MS, default 15 minutes). */
@@ -669,7 +686,7 @@ export async function runProverStages(s: StageStatement, opts: StagesOptions = {
       opts.onStage?.({ type: "skipped", stage });
       continue;
     }
-    const stageBudget = opts.budgetOnly ? left : Math.min(stage.limitMs(), left);
+    const stageBudget = opts.budgetOnly ? left : Math.min(stage.limitMs(s), left);
     opts.onStage?.({ type: "start", stage, budgetMs: stageBudget });
     const started = Date.now();
     let r: StageResult;

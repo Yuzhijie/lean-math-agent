@@ -27,7 +27,7 @@ export { classifyLeanErrors, formatErrorsForRepair } from "./parse-log";
 export { formatPremises, localHintsForUnknownIdentifiers, premisesEnabled, retrievePremises, type Premise, type PremiseIndexFile } from "./premises";
 export { allProofs, allProofs as cachedProofs, formatRecalledProofs, noteReplayHit, proofMemoryEnabled, proofMemoryPath, proofMemorySize, readRepairs, recallProofs, recallScored, rememberProof, rememberProofs, rememberRepair, resetProofMemoryCache, type ProofMemoryEntry, type RememberArgs, type RepairPair } from "./proof-memory";
 export { ProofSession, type ProofHole } from "./proof-state";
-export { planStages, programReads, runProverStages, stageOf, tooManyToCount, triedTexts, type StagePhase, type StageRun } from "./prover-stages";
+export { planStages, programReads, runProverStages, stageOf, tooManyToCount, triedTexts, type StagePhase, type StageRun, longWrittenProofMs } from "./prover-stages";
 export { readingForm } from "./reading-form";
 export { refuteEnabled, refuteStatement } from "./refute";
 export { ReplError, shutdownReplPool } from "./repl";
