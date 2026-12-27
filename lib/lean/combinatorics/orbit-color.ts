@@ -29,6 +29,7 @@
  * it — a Finset count per colour — far more. Past the limit this route needs another proof: the
  * range in pieces, each its own kernel check, with a validity test on numbers that is proved equal
  * to `Valid`; or a search that only visits valid colourings, with its correctness proved.
+ * For `Valid` = every colour equally often that proof is orbit-color-counts.ts (up to COLOR_COUNT_MAX).
  * Not read: a rotation written `c (i - k)`, colourings of anything but `Fin N`, Finsets (orbit.ts).
  */
 import { splitLets, squash, type LetDef } from "./lets";
@@ -48,6 +49,22 @@ export interface ColorOrbitShape {
 
 const ID = "[A-Za-z_][\\w'₀-₉]*";
 export const COLOR_ORBIT_MAX = 20_000;
+/** With every colour used equally often (equalCounts) another proof applies, orbit-color-counts.ts: measured at 3 ^ 12. */
+export const COLOR_COUNT_MAX = 600_000;
+
+/** q when `Valid` says: every colour exactly q times. */
+export function equalCounts(shape: Pick<ColorOrbitShape, "lets" | "valid" | "n" | "k">): number | undefined {
+  const v = shape.lets.find((l) => l.name === shape.valid);
+  if (!v) return undefined;
+  const t = squash(v.value);
+  const filter = `(?:\\(Finset\\.univ\\.filter \\(fun (${ID}) => \\1 \\3 = \\2\\)\\)\\.card|\\(Finset\\.filter \\(fun (${ID}) => \\1 \\4 = \\2\\) Finset\\.univ\\)\\.card|Finset\\.card \\(Finset\\.filter \\(fun (${ID}) => \\1 \\5 = \\2\\) Finset\\.univ\\))`;
+  const m = new RegExp(`^fun (${ID}) => ∀ (${ID}) : Fin ${shape.k}, ${filter} = (\\d+)$`).exec(t);
+  if (!m) return undefined;
+  const q = Number(m[6]);
+  return q * shape.k === shape.n && q >= 1 ? q : undefined;
+}
+
+
 
 export function colorOrbitShape(theoremType: string): ColorOrbitShape | undefined {
   const sp = splitLets(theoremType);
@@ -68,7 +85,8 @@ export function colorOrbitShape(theoremType: string): ColorOrbitShape | undefine
   const ty = new RegExp(FN).exec(vd.type ?? "") ?? new RegExp(FN).exec(ob.type ?? "");
   const n = Number(n1 ?? ty?.[1]);
   const k = Number(k1 ?? ty?.[2]);
-  if (!Number.isInteger(n) || !Number.isInteger(k) || n < 2 || k < 2 || k ** n > COLOR_ORBIT_MAX) return undefined;
+  if (!Number.isInteger(n) || !Number.isInteger(k) || n < 2 || k < 2) return undefined;
+  if (k ** n > (equalCounts({ lets: sp.lets, valid, n, k }) === undefined ? COLOR_ORBIT_MAX : COLOR_COUNT_MAX)) return undefined;
   const isMap = (name: string, at: (i: string, k: string) => string) => {
     const d = def(name);
     if (!d) return false;
@@ -117,10 +135,14 @@ export function codeDigits(code: number, n: number, k: number): number[] {
 
 const SCRIPT_NAMES = new Set(["rr", "fr", "rf", "ff", "r0", "oRot", "oRef", "code", "decode", "hdec", "hlt", "hcodeInj", "hbit", "RL", "hnd", "hRc", "hRv", "hmin", "IM", "B", "hB", "hcovB", "hcover", "hset", "hinj"]);
 
-/** The proof, given the representatives' codes (each the smallest valid member of its orbit). */
-export function colorOrbitScript(shape: ColorOrbitShape, reps: number[]): string | undefined {
-  if (shape.names.some((x) => SCRIPT_NAMES.has(x))) return undefined;
-  const { n, k, valid: V, rot: Rt, ref: Rf, orbit: Ob } = shape;
+/**
+ * What every proof of this shape starts with: the maps compose (rr, fr, rf, ff, r0), an orbit is the
+ * orbit of any member (oRot, oRef), a colouring as a number (code, decode, hdec, hlt, hcodeInj) and
+ * the bits of a folded mask (hbit). Undefined when the statement names a let like one of these.
+ */
+export function colorOrbitPrelude(shape: ColorOrbitShape, more: string[] = []): string[] | undefined {
+  if (shape.names.some((x) => SCRIPT_NAMES.has(x) || more.includes(x))) return undefined;
+  const { n, k, rot: Rt, ref: Rf, orbit: Ob } = shape;
   const T = `Fin ${n} → Fin ${k}`;
   const size = k ** n;
   const idx = Array.from({ length: n }, (_, i) => i);
@@ -181,6 +203,17 @@ export function colorOrbitScript(shape: ColorOrbitShape, reps: number[]): string
       `    by_cases h : a = j <;> simp [h, eq_comm]`,
     ].join("\n"),
   );
+
+  return L;
+}
+
+/** The proof, given the representatives' codes (each the smallest valid member of its orbit). */
+export function colorOrbitScript(shape: ColorOrbitShape, reps: number[]): string | undefined {
+  const L = colorOrbitPrelude(shape);
+  if (!L) return undefined;
+  const { n, k, valid: V, rot: Rt, ref: Rf, orbit: Ob } = shape;
+  const T = `Fin ${n} → Fin ${k}`;
+  const size = k ** n;
 
   // the representatives
   L.push(`let RL : List ℕ := [${reps.join(", ")}]`);

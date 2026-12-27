@@ -22,7 +22,8 @@ import { openRunner, scriptSource } from "../tactic-runner";
 import { closeFinite, introAll } from "./finite";
 import { splitLets, squash, stripParens } from "./lets";
 import { orbitEvalCommand, orbitScript, orbitShape, parseReps } from "./orbit";
-import { codeDigits, colorOrbitEvalCommand, colorOrbitScript, colorOrbitShape, parseCodes, type ColorOrbitShape } from "./orbit-color";
+import { COLOR_ORBIT_MAX, codeDigits, colorOrbitEvalCommand, colorOrbitScript, colorOrbitShape, parseCodes, type ColorOrbitShape } from "./orbit-color";
+import { colorOrbitCountScript } from "./orbit-color-counts";
 import { circularScript, circularShape } from "./circular";
 import { parseLevels, rowEvalCommand, rowScript, rowShape, type RowShape } from "./rows";
 import { dualFamily, toggleEvalCommand, toggleScript, toggleShape } from "./toggle";
@@ -163,9 +164,9 @@ export async function combinatoricsProof(args: {
   if (typeof opened === "string") return { reason: opened };
   const { run, script, session } = opened;
   const reasons: string[] = [];
-  const verify = async (tactics: string, method: CombinatoricsMethod) => {
+  const verify = async (tactics: string, method: CombinatoricsMethod, timeoutMs?: number) => {
     const source = scriptSource({ theoremName, theoremType, tactics, useMathlib, heartbeats: Number(process.env.COMBINATORICS_MAX_HEARTBEATS ?? 4_000_000) });
-    const verification = await session.verify(sessionId, source, { theoremName, expectedSignature });
+    const verification = await session.verify(sessionId, source, { theoremName, expectedSignature, ...(timeoutMs ? { timeoutMs } : {}) });
     if (!verification.ok && process.env.COMBINATORICS_DEBUG) console.error(`[combinatorics] ${method} did not verify:\n${source}\n${verification.log}`);
     if (verification.ok) return { verification, source, tactics, method };
     reasons.push(`${method}: the written proof did not verify (${summarizeFailure(verification, 120)})`);
@@ -214,10 +215,13 @@ export async function combinatoricsProof(args: {
             counterexample: `${r.reps.length} ≠ ${colors.total}; representatives: ${JSON.stringify(r.reps.slice(0, 20).map((m) => codeDigits(m, colors.n, colors.k)))}`,
           };
         } else {
-          const tactics = colorOrbitScript(colors, r.reps);
+          // past the size the first proof walks, the proof for equal colour counts (orbit-color-counts.ts): about
+          // a minute and a quarter of Lean and several GB at 3 ^ 12, so it gets its own time limit
+          const large = colors.k ** colors.n > COLOR_ORBIT_MAX;
+          const tactics = large ? colorOrbitCountScript(colors, r.reps) : colorOrbitScript(colors, r.reps);
           if (!tactics) reasons.push("orbits: the statement names a let the way the written proof names its own steps");
           else {
-            const p = await verify(tactics, "orbits");
+            const p = await verify(tactics, "orbits", large ? Number(process.env.COMBINATORICS_LARGE_VERIFY_TIMEOUT_MS ?? 300_000) : undefined);
             if (p) return { proof: p, reason: "" };
           }
         }
