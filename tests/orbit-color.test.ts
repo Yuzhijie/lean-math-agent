@@ -40,7 +40,7 @@ describe("colourings up to rotation and reflection", () => {
     for (const t of [
       HEX.replace("fun i => c (i + k)", "fun i => c (i - k)"),
       HEX.replace("fun i => c (k - i)", "fun i => c (k + i)"),
-      HEX.replaceAll("Fin 6", "Fin 9"), // 4 ^ 9 colourings
+      HEX.replaceAll("Fin 6", "Fin 10"), // 4 ^ 10 colourings: past COLOR_ORBIT_MAX
       HEX.replace("Set.ncard", "Set.encard"),
       ": 2 + 2 = 4",
     ]) expect(colorOrbitShape(t), t).toBeUndefined();
@@ -76,5 +76,16 @@ describe("colourings up to rotation and reflection", () => {
     expect(rot).not.toContain("Or.inl");
     // a let named like one of the proof's own steps: left to the other routes
     expect(colorOrbitScript(colorOrbitShape(NECK.replaceAll("Orbit", "B"))!, [0, 1])).toBeUndefined();
+  });
+});
+
+describe("larger boards", () => {
+  const beads = (n: number, k: number) =>
+    `: let Valid : (Fin ${n} → Fin ${k}) → Prop := fun c => ∀ col : Fin ${k}, (Finset.univ.filter (fun i => c i = col)).card = ${n / k}; let Rot : Fin ${n} → (Fin ${n} → Fin ${k}) → (Fin ${n} → Fin ${k}) := fun j c => fun i => c (i + j); let Ref : Fin ${n} → (Fin ${n} → Fin ${k}) → (Fin ${n} → Fin ${k}) := fun j c => fun i => c (j - i); let Orbit : (Fin ${n} → Fin ${k}) → Set (Fin ${n} → Fin ${k}) := fun c => {d | Valid d ∧ ∃ j : Fin ${n}, d = Rot j c ∨ d = Ref j c}; Set.ncard {O : Set (Fin ${n} → Fin ${k}) | ∃ c : Fin ${n} → Fin ${k}, Valid c ∧ O = Orbit c} = 1493`;
+
+  it("twelve beads in three colours are read (3 ^ 12 = 531 441 colourings); fifteen are not", () => {
+    expect(colorOrbitShape(beads(12, 3))).toMatchObject({ n: 12, k: 3, total: 1493, valid: "Valid", rot: "Rot", ref: "Ref" });
+    expect(colorOrbitEvalCommand(colorOrbitShape(beads(12, 3))!)).toContain("List.range 531441");
+    expect(colorOrbitShape(beads(15, 3))).toBeUndefined();
   });
 });
