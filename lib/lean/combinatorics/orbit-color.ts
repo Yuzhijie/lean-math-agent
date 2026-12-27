@@ -20,6 +20,15 @@
  * numbers below K ^ N, never through the functions (Lean's `Fintype` of a function type is far past
  * what the kernel reduces). The images of all representatives are one number `B` (bit x for the
  * code x of an image), as in orbit.ts. Valid may be any decidable condition. K ^ N ≤ 20 000.
+ *
+ * The limit is real, not caution (measured 2026-12-27, after it was raised to 600 000 for twelve
+ * beads in three colours, four of each — 3 ^ 12 = 531 441 colourings — and the proof then ran out of
+ * time on the Mac, 120 s, and out of memory in the 4 GB test machine): the kernel's walk through
+ * the numbers below K ^ N keeps what it has reduced. A walk over 59 049 numbers with the cheapest
+ * possible test (twelve divisions each) took 12 s and 3.9 GB; with `Valid` as the statement writes
+ * it — a Finset count per colour — far more. Past the limit this route needs another proof: the
+ * range in pieces, each its own kernel check, with a validity test on numbers that is proved equal
+ * to `Valid`; or a search that only visits valid colourings, with its correctness proved.
  * Not read: a rotation written `c (i - k)`, colourings of anything but `Fin N`, Finsets (orbit.ts).
  */
 import { splitLets, squash, type LetDef } from "./lets";
