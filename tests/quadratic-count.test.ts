@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quadraticCountScripts, quadraticCountShape, quadraticCountTables } from "@/lib/lean/quadratic-count";
+import { quadraticCountScripts, quadraticCountShape, quadraticCountTables, quadraticLiftScripts, quadraticLiftShape, quadraticLiftSingular } from "@/lib/lean/quadratic-count";
 import { planStages, programReads, scriptCountsFaster } from "@/lib/lean/prover-stages";
 
 const st = (p: number, e: string, r: string, v: string) => `: ((Finset.range ${p} ×ˢ Finset.range ${p}).filter (fun q : ℕ × ℕ => (${e}) % ${p} = ${r})).card = ${v}`;
@@ -84,5 +84,73 @@ describe("pairs below a prime with a quadratic in a residue class", () => {
     expect(ids[0]).toBe("order");
     expect(ids).not.toContain("hammer");
     expect(programReads(st(2027, FORM, "1 % 2027", "2027"))).toBe(false);
+  });
+});
+
+const lift = (m: string, e: string, r: string, v: string) => `: ((Finset.range ${m} ×ˢ Finset.range ${m}).filter (fun q : ℕ × ℕ => (${e}) % ${m} = ${r})).card = ${v}`;
+const SESSION = lift("(2027^2)", FORM, "1 % (2027^2)", "2027 * (2027 + 1)");
+
+describe("the same count modulo P²", () => {
+  it("reads the statement", () => {
+    expect(quadraticLiftShape(SESSION)).toMatchObject({ p: 2027, m: 4108729, exprText: FORM, coef: { A: 1, B: 1, C: 1 }, r: 1, value: BigInt(2027 * 2028) });
+    expect(quadraticLiftShape(": ((Finset.range 169 ×ˢ Finset.range 169).filter (fun p : ℕ × ℕ => (3 * p.1^2 + 2 * p.1 * p.2 + 5 * p.2^2 + 4 * p.1 + p.2 + 7) % 169 = 100)).card = 156")).toMatchObject({ p: 13, r: 100, exprText: "3 * q.1^2 + 2 * q.1 * q.2 + 5 * q.2^2 + 4 * q.1 + q.2 + 7" });
+    // a prime modulus is the other reader's; a cube, two moduli, a residue not below the modulus
+    expect(quadraticLiftShape(SESSION_MOD_P)).toBeUndefined();
+    expect(quadraticLiftShape(lift("(7^3)", FORM, "1", "0"))).toBeUndefined();
+    expect(quadraticLiftShape(lift("49", FORM, "1 % 7", "0"))).toBeUndefined();
+    expect(quadraticLiftShape(lift("49", FORM, "50", "0"))).toBeUndefined();
+    expect(quadraticLiftShape(lift("(15^2)", FORM, "1", "0"))).toBeUndefined();
+  });
+
+  it("the number that rules out a solution with both partial derivatives 0 is the identity's", () => {
+    // 2K = (δ a + c1) f_a + (δ b + c2) f_b − 2 δ (f − r), for every a, b
+    const coef = { A: 3, B: 2, C: 5, D: 4, E: 1, F: 7 };
+    const { delta, c1, c2, twoK } = quadraticLiftSingular({ p: 13, coef, r: 100 });
+    const r = 100 % 13;
+    for (const [a, b] of [[0, 0], [1, 2], [5, 3], [12, 7], [4, 11]]) {
+      const f = 3 * a * a + 2 * a * b + 5 * b * b + 4 * a + b + 7;
+      const fa = 6 * a + 2 * b + 4;
+      const fb = 2 * a + 10 * b + 1;
+      expect((delta * a + c1) * fa + (delta * b + c2) * fb - 2 * delta * (f - r)).toBe(twoK);
+    }
+  });
+
+  it("counts as trying every pair does: P times the count modulo P", () => {
+    const cases: Array<[number, string, (a: number, b: number) => number, number]> = [
+      [7, FORM, (a, b) => a * a + a * b + b * b, 1],
+      [7, FORM, (a, b) => a * a + a * b + b * b, 30],
+      [13, "3 * q.1^2 + 2 * q.1 * q.2 + 5 * q.2^2 + 4 * q.1 + q.2 + 7", (a, b) => 3 * a * a + 2 * a * b + 5 * b * b + 4 * a + b + 7, 100],
+      [11, "q.1 * q.1 + 2 * q.2 * q.2 + 3", (a, b) => a * a + 2 * b * b + 3, 0],
+      [5, "q.1 * q.2 + q.2^2 + 2 * q.1", (a, b) => a * b + b * b + 2 * a, 17],
+    ];
+    for (const [p, e, f, r] of cases) {
+      const n = brute(p * p, f, r);
+      expect(quadraticLiftScripts(lift(String(p * p), e, String(r), String(n))), `${e} mod ${p}²`).toHaveLength(1);
+      expect(quadraticLiftScripts(lift(String(p * p), e, String(r), String(n + 1)))).toEqual([]);
+    }
+  });
+
+  it("gives no script where a solution modulo P has both partial derivatives 0", () => {
+    // a² + b² ≡ 0: (0, 0) is singular, and the count modulo 49 is not 7 times the count modulo 7
+    const n7 = brute(7, (a, b) => a * a + b * b, 0);
+    const n49 = brute(49, (a, b) => a * a + b * b, 0);
+    expect(n49).not.toBe(7 * n7);
+    expect(quadraticLiftScripts(lift("49", "q.1^2 + q.2^2", "0", String(n49)))).toEqual([]);
+    expect(quadraticLiftScripts(lift("49", "q.1^2 + q.2^2", "0", String(7 * n7)))).toEqual([]);
+  });
+
+  it("writes the session's proof around the count modulo P, and the order stage takes it first", () => {
+    const [script] = quadraticLiftScripts(SESSION);
+    expect(script).toContain("show ((Finset.range 4108729 ×ˢ Finset.range 4108729).filter");
+    expect(script).toContain("have hNp : ((Finset.range 2027 ×ˢ Finset.range 2027).filter");
+    // the solutions modulo P go by a name: 2027 * (a closed sum) is something Lean starts computing
+    expect(script).toContain("obtain ⟨J, hJ⟩");
+    expect(script).not.toContain("sorry");
+    expect(quadraticLiftScripts(SESSION.replace("2027 * (2027 + 1)", "2027 * 2027"))).toEqual([]);
+    expect(programReads(SESSION)).toBe(true);
+    expect(scriptCountsFaster(SESSION)).toBe(true);
+    const ids = planStages({ sessionId: "t", theoremName: "t", theoremType: SESSION, useMathlib: true }).map((x) => x.stage.id);
+    expect(ids[0]).toBe("order");
+    expect(ids).not.toContain("hammer");
   });
 });
