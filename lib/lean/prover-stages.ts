@@ -66,6 +66,7 @@ import { POWER_RESIDUE_HEARTBEATS, powerResidueScripts } from "./power-residue";
 import { POWER_ROOTS_HEARTBEATS, powerRootsScripts, powerRootsShape } from "./power-roots";
 import { BOARD_HEARTBEATS, boardInvariantScripts } from "./board-invariant";
 import { SUBSET_RESIDUE_HEARTBEATS, subsetResidueScripts } from "./subset-residue";
+import { ORDER_SUM_HEARTBEATS, orderSumScripts } from "./order-sum";
 import { QUADRATIC_COUNT_HEARTBEATS, quadraticCountScripts, quadraticLiftScripts } from "./quadratic-count";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
@@ -249,6 +250,8 @@ export function scriptCountsFaster(theoremType: string): boolean {
   if (subsetResidueScripts(theoremType).length > 0) return true;
   // the pairs below a prime: a line of the tables per a, where trying every pair takes the kernel minutes
   if (quadraticCountScripts(theoremType).length > 0 || quadraticLiftScripts(theoremType).length > 0) return true;
+  // residues of a given order: orderOf is nothing a tactic or the kernel computes
+  if (orderSumScripts(theoremType).length > 0) return true;
   const shape = powerRootsShape(theoremType);
   return !!shape && shape.modulus >= BigInt(10_000) && powerRootsScripts(theoremType).length > 0;
 }
@@ -308,7 +311,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length || quadraticCountScripts(s.theoremType).length || quadraticLiftScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length || quadraticCountScripts(s.theoremType).length || quadraticLiftScripts(s.theoremType).length || orderSumScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -353,6 +356,12 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       const quadratic = [...quadraticCountScripts(s.theoremType), ...quadraticLiftScripts(s.theoremType)];
       if (quadratic.length) {
         const t = await verifyScripts(s, quadratic, budgetMs, QUADRATIC_COUNT_HEARTBEATS);
+        if (t.proof) return t;
+      }
+      // a sum over (or the number of) the residues of a given order: the order as conditions on powers, the sum by the kernel
+      const orders = orderSumScripts(s.theoremType);
+      if (orders.length) {
+        const t = await verifyScripts(s, orders, budgetMs, ORDER_SUM_HEARTBEATS);
         if (t.proof) return t;
       }
       const roots = powerRootsScripts(s.theoremType);

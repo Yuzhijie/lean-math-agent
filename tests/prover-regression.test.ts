@@ -12,6 +12,7 @@ import { powerRootsScripts } from "@/lib/lean/power-roots";
 import { boardInvariantScripts } from "@/lib/lean/board-invariant";
 import { orderedInequalityScripts } from "@/lib/lean/inequality/ordered";
 import { subsetResidueScripts } from "@/lib/lean/subset-residue";
+import { orderSumScripts } from "@/lib/lean/order-sum";
 import { quadraticCountScripts, quadraticLiftScripts } from "@/lib/lean/quadratic-count";
 import { selfDivisorScripts } from "@/lib/lean/self-divisor";
 import { describe, expect, it } from "vitest";
@@ -296,7 +297,7 @@ describe("bench/provers.json", () => {
       optimize: looksOptimization,
       combinatorics: looksCombinatorial,
       inequality: (t) => inequalityFit(t) > 0 || orderedInequalityScripts(t).length > 0,
-      order: (t) => orderProofScripts(t).length > 0 || selfDivisorScripts(t).length > 0 || wolstenholmeScripts(t).length > 0 || towerScripts(t).length > 0 || polyDivisorScripts(t).length > 0 || universalDivisorScripts(t).length > 0 || fermatSumScripts(t).length > 0 || cubePowerScripts(t).length > 0 || flipCycleScripts(t).length > 0 || flipCycleGeneralScripts(t).length > 0 || digitCardsScripts(t).length > 0 || conicCountScripts(t).length > 0 || powerResidueScripts(t).length > 0 || powerRootsScripts(t).length > 0 || boardInvariantScripts(t).length > 0 || subsetResidueScripts(t).length > 0 || quadraticCountScripts(t).length > 0 || quadraticLiftScripts(t).length > 0,
+      order: (t) => orderProofScripts(t).length > 0 || selfDivisorScripts(t).length > 0 || wolstenholmeScripts(t).length > 0 || towerScripts(t).length > 0 || polyDivisorScripts(t).length > 0 || universalDivisorScripts(t).length > 0 || fermatSumScripts(t).length > 0 || cubePowerScripts(t).length > 0 || flipCycleScripts(t).length > 0 || flipCycleGeneralScripts(t).length > 0 || digitCardsScripts(t).length > 0 || conicCountScripts(t).length > 0 || powerResidueScripts(t).length > 0 || powerRootsScripts(t).length > 0 || boardInvariantScripts(t).length > 0 || subsetResidueScripts(t).length > 0 || quadraticCountScripts(t).length > 0 || quadraticLiftScripts(t).length > 0 || orderSumScripts(t).length > 0,
       bounded: (t) => boundedMinScripts(t).length > 0 || productBoundedScripts(t).length > 0,
     };
     for (const c of cases) {
