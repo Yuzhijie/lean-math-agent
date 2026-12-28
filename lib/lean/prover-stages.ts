@@ -66,6 +66,7 @@ import { POWER_RESIDUE_HEARTBEATS, powerResidueScripts } from "./power-residue";
 import { POWER_ROOTS_HEARTBEATS, powerRootsScripts, powerRootsShape } from "./power-roots";
 import { BOARD_HEARTBEATS, boardInvariantScripts } from "./board-invariant";
 import { SUBSET_RESIDUE_HEARTBEATS, subsetResidueScripts } from "./subset-residue";
+import { QUADRATIC_COUNT_HEARTBEATS, quadraticCountScripts } from "./quadratic-count";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
 import { verifyLeanSource, type LeanVerifyResult } from "./sandbox";
@@ -246,6 +247,8 @@ export function scriptCountsFaster(theoremType: string): boolean {
   if (longWrittenProofMs(theoremType)) return true;
   // the subsets of a set of hundreds of elements cannot be walked through at all
   if (subsetResidueScripts(theoremType).length > 0) return true;
+  // the pairs below a prime: a line of the tables per a, where trying every pair takes the kernel minutes
+  if (quadraticCountScripts(theoremType).length > 0) return true;
   const shape = powerRootsShape(theoremType);
   return !!shape && shape.modulus >= BigInt(10_000) && powerRootsScripts(theoremType).length > 0;
 }
@@ -305,7 +308,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length || quadraticCountScripts(s.theoremType).length ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -343,6 +346,12 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       const subsets = subsetResidueScripts(s.theoremType);
       if (subsets.length) {
         const t = await verifyScripts(s, subsets, budgetMs, SUBSET_RESIDUE_HEARTBEATS);
+        if (t.proof) return t;
+      }
+      // the pairs below a prime with a quadratic in a residue class: for each a its roots, or its discriminant a non-square
+      const quadratic = quadraticCountScripts(s.theoremType);
+      if (quadratic.length) {
+        const t = await verifyScripts(s, quadratic, budgetMs, QUADRATIC_COUNT_HEARTBEATS);
         if (t.proof) return t;
       }
       const roots = powerRootsScripts(s.theoremType);
