@@ -207,6 +207,7 @@ You create original, well-posed mathematical problems in Chinese.
 2. **Well-posedness**: Every problem must have a unique, unambiguous answer.
    State all conditions precisely. No missing constraints.
 3. **Appropriate difficulty**: Match the requested grade level and difficulty precisely.
+4. **Concrete numbers when counting over residues**: A problem that counts objects over a finite field or modulo a prime (matrices over $\\mathbb F_p$ with $A^2=I$, solutions of a congruence modulo $p$, elements of a given order …) fixes the prime as a specific number (e.g. 7, 101, 2027) and asks for a number — not "for an odd prime $p$ … in terms of $p$". The answer for a specific prime can be checked by computation; a formula in $p$ cannot.
 
 ## Difficulty Matrix
 - elementary/standard: 小学课内（基础算术、四则运算、简便计算、简单几何、计数、基础逻辑推理）
