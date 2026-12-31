@@ -67,6 +67,7 @@ import { POWER_ROOTS_HEARTBEATS, powerRootsScripts, powerRootsShape } from "./po
 import { BOARD_HEARTBEATS, boardInvariantScripts } from "./board-invariant";
 import { SUBSET_RESIDUE_HEARTBEATS, subsetResidueScripts } from "./subset-residue";
 import { ORDER_SUM_HEARTBEATS, orderSumScripts } from "./order-sum";
+import { KERNEL_SUM_HEARTBEATS, kernelSumFits, kernelSumScripts } from "./kernel-sum";
 import { QUADRATIC_COUNT_HEARTBEATS, quadraticCountScripts, quadraticLiftScripts } from "./quadratic-count";
 import { BOUNDED_CHUNKED_HEARTBEATS, boundedIsChunked, boundedMinScripts, orderProofScripts, orderRefutation, productBoundedScripts } from "./order-proof";
 import { bridgeBody, originalSource, readingForm, scriptInOriginalNames, unindent, type ReadingForm } from "./reading-form";
@@ -252,6 +253,8 @@ export function scriptCountsFaster(theoremType: string): boolean {
   if (quadraticCountScripts(theoremType).length > 0 || quadraticLiftScripts(theoremType).length > 0) return true;
   // residues of a given order: orderOf is nothing a tactic or the kernel computes
   if (orderSumScripts(theoremType).length > 0) return true;
+  // a long sum or count of numbers the kernel computes: added up by the kernel, where a tactic walks it element by element
+  if (kernelSumFits(theoremType)) return true;
   const shape = powerRootsShape(theoremType);
   return !!shape && shape.modulus >= BigInt(10_000) && powerRootsScripts(theoremType).length > 0;
 }
@@ -311,7 +314,7 @@ export const PROVER_STAGES: readonly ProverStage[] = [
     phase: "script",
     beforeSingleTactics: true,
     progress: "order",
-    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length || quadraticCountScripts(s.theoremType).length || quadraticLiftScripts(s.theoremType).length || orderSumScripts(s.theoremType).length ? 2 : 0),
+    fit: (s) => (orderProofScripts(s.theoremType).length || selfDivisorScripts(s.theoremType).length || wolstenholmeScripts(s.theoremType).length || towerScripts(s.theoremType).length || polyDivisorScripts(s.theoremType).length || universalDivisorScripts(s.theoremType).length || fermatSumScripts(s.theoremType).length || cubePowerScripts(s.theoremType).length || flipCycleScripts(s.theoremType).length || flipCycleGeneralScripts(s.theoremType).length || digitCardsScripts(s.theoremType).length || conicCountScripts(s.theoremType).length || powerResidueScripts(s.theoremType).length || powerRootsScripts(s.theoremType).length || boardInvariantScripts(s.theoremType).length || subsetResidueScripts(s.theoremType).length || quadraticCountScripts(s.theoremType).length || quadraticLiftScripts(s.theoremType).length || orderSumScripts(s.theoremType).length || kernelSumFits(s.theoremType) ? 2 : 0),
     limitMs: () => Number.POSITIVE_INFINITY,
     minMs: 1_000,
     run: async (s, budgetMs) => {
@@ -384,6 +387,11 @@ export const PROVER_STAGES: readonly ProverStage[] = [
       const poly = [...polyDivisorScripts(s.theoremType), ...universalDivisorScripts(s.theoremType), ...fermatSumScripts(s.theoremType)];
       if (poly.length) {
         const t = await verifyScripts(s, poly, budgetMs, POLY_DIVISOR_HEARTBEATS);
+        if (t.proof) return t;
+      }
+      // no kind of problem, only a form: a long sum or count over a range of numbers the kernel computes (after every prover that reads more)
+      if (kernelSumFits(s.theoremType)) {
+        const t = await verifyScripts(s, kernelSumScripts(s.theoremType), budgetMs, KERNEL_SUM_HEARTBEATS);
         if (t.proof) return t;
       }
       // the bound is not the least common multiple of the orders: Lean is asked for the statement's negation
